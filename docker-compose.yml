@@ -55,7 +55,7 @@ x-backend-env: &backend-env
 
 services:
   qdrant:
-    image: qdrant/qdrant:v1.12.4
+    image: qdrant/qdrant:v1.20.2
     container_name: sma-qdrant
     restart: unless-stopped
     ports:
