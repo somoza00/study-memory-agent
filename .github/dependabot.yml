@@ -22,6 +22,20 @@ updates:
     schedule:
       interval: "weekly"
 
+  # O docker-compose.yml da RAIZ também referencia imagens (qdrant/qdrant,
+  # langfuse/langfuse, postgres, redis) e nenhuma delas era coberta: os blocos
+  # acima apontam só para os diretórios com Dockerfile (/backend, /frontend).
+  # Docker Compose é um ecossistema próprio no Dependabot (`docker-compose`,
+  # v2/v3 — ver a tabela de `package-ecosystem` na doc de options): o valor
+  # `docker` olha Dockerfiles, então só `docker-compose` em `directory: "/"`
+  # passa a abrir PR de atualização e a registrar alerta de CVE para as imagens
+  # do próprio stack (o servidor vetorial e o Langfuse ficavam fora de qualquer
+  # acompanhamento).
+  - package-ecosystem: "docker-compose"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+
   - package-ecosystem: "github-actions"
     directory: "/"
     schedule:
