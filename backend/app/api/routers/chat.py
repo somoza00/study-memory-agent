@@ -170,13 +170,23 @@ async def chat_stream(
             logger.exception("stream_chat falhou com erro não-OpenAI")
             await emit("error", f"Erro interno: {exc}")
         finally:
-            # Melhor-esforço de propósito: se a fila está cheia sem ninguém
-            # tirando, o consumidor já sumiu (cliente desconectou) — bloquear
-            # aqui deixaria esta task pendurada para sempre.
-            try:
+            # O evento terminal precisa CHEGAR: o consumidor só encerra o stream
+            # ao recebê-lo (`if kind == "end": return`). Descartá-lo com
+            # `put_nowait` numa fila cheia (o consumidor está um item atrás, que
+            # é o caso NORMAL) deixava o cliente esperando para sempre — foi o
+            # que travou o CI no Python 3.11.
+            #
+            # Bloquear sem mais nada também não serve: se o cliente desconectou,
+            # esta task está sendo CANCELADA e ninguém mais vai drenar a fila —
+            # `await queue.put()` ficaria pendurada para sempre (task vazada).
+            # Daí o `cancelling()`: entrega esperando o slot só enquanto existe
+            # consumidor.
+            if not queue.full():
                 queue.put_nowait(("end", None))
-            except asyncio.QueueFull:
-                pass
+            else:
+                current = asyncio.current_task()
+                if current is None or not current.cancelling():
+                    await queue.put(("end", None))
 
     async def event_source() -> AsyncIterator[str]:
         task = asyncio.create_task(pump())
