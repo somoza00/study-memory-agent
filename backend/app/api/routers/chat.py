@@ -29,6 +29,18 @@ from app.services.agent_service import (
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/api", tags=["chat"])
 
+# Teto da fila que liga a task do agente ao gerador SSE. `asyncio.Queue()` sem
+# `maxsize` é ILIMITADA: o produtor (a task que consome o provedor) empurra cada
+# token sem nunca esperar, e só o consumidor tira. Com o modelo rápido e o
+# cliente lento (celular em rede ruim, aba em segundo plano, consumidor que
+# pausa), os tokens se acumulavam na memória do processo mais rápido do que
+# saíam — um stream longo virava memória proporcional a TUDO o que o cliente
+# ainda não leu. Com teto, `put` bloqueia quando enche e a pressão sobe para o
+# provedor, que é quem sabe lidar com isso (backpressure, em vez de buffer
+# infinito). 64 eventos é bem mais que o suficiente para absorver a jitter de
+# um cliente saudável e não muda nada no caso normal.
+_SSE_QUEUE_MAXSIZE = 64
+
 # Comentário SSE (`: ping`) emitido a cada N segundos SEM token. Um provedor
 # pode levar dezenas de segundos até o primeiro token (o agente tem teto de
 # `AGENT_TIMEOUT_SECONDS`), e nesse intervalo o servidor não escreve nada: um
@@ -116,7 +128,20 @@ async def chat_stream(
     # `asyncio.wait_for` direto no `__anext__` do agente CANCELA a leitura no
     # timeout (é o que `wait_for` faz com o que está esperando) — um keep-alive
     # assim fecharia justamente o stream que ele existe para proteger.
-    queue: asyncio.Queue[tuple[str, object]] = asyncio.Queue()
+    queue: asyncio.Queue[tuple[str, object]] = asyncio.Queue(maxsize=_SSE_QUEUE_MAXSIZE)
+
+    async def emit(kind: str, payload: object) -> None:
+        """Empurra um item para a fila; bloqueia quando ela está cheia.
+
+        `put_nowait` numa fila sem teto era o buffer infinito descrito em
+        `_SSE_QUEUE_MAXSIZE`. Aqui, fila cheia = o produtor espera o consumidor
+        tirar (backpressure). A exceção de cancelamento do cliente/da task
+        (`CancelledError`) continua propagando normalmente.
+        """
+        try:
+            queue.put_nowait((kind, payload))
+        except asyncio.QueueFull:
+            await queue.put((kind, payload))
 
     async def pump() -> None:
         """Consome o agente e empurra para a fila; erros viram evento, como antes."""
@@ -124,30 +149,34 @@ async def chat_stream(
             async for event in agent.stream_chat(
                 request.message, request.session_id, request.topic, model=request.model
             ):
-                queue.put_nowait(("event", event))
+                await emit("event", event)
         except ProviderNotConfiguredError as exc:
             logger.error("stream sem provedor configurado: %s", exc)
-            queue.put_nowait(
-                (
-                    "error",
-                    "nenhum provedor de LLM configurado: defina OPENAI_API_KEY "
-                    "(ou OPENAI_BASE_URL para um endpoint OpenAI-compatível)",
-                )
+            await emit(
+                "error",
+                "nenhum provedor de LLM configurado: defina OPENAI_API_KEY "
+                "(ou OPENAI_BASE_URL para um endpoint OpenAI-compatível)",
             )
         except AgentTimeoutError as exc:
             # Streaming: os headers já foram enviados (200), então o erro vai
             # como evento — mas com a mensagem certa, não "erro interno".
-            queue.put_nowait(("error", f"O modelo não respondeu a tempo: {exc}"))
+            await emit("error", f"O modelo não respondeu a tempo: {exc}")
         except OpenAIError as exc:
-            queue.put_nowait(("error", str(exc)))
+            await emit("error", str(exc))
         except Exception as exc:
             # Garante o contrato documentado "nunca um stream truncado": qualquer
             # exceção não-OpenAI vira um evento de erro, em vez de abortar a
             # conexão no meio (headers já enviados).
             logger.exception("stream_chat falhou com erro não-OpenAI")
-            queue.put_nowait(("error", f"Erro interno: {exc}"))
+            await emit("error", f"Erro interno: {exc}")
         finally:
-            queue.put_nowait(("end", None))
+            # Melhor-esforço de propósito: se a fila está cheia sem ninguém
+            # tirando, o consumidor já sumiu (cliente desconectou) — bloquear
+            # aqui deixaria esta task pendurada para sempre.
+            try:
+                queue.put_nowait(("end", None))
+            except asyncio.QueueFull:
+                pass
 
     async def event_source() -> AsyncIterator[str]:
         task = asyncio.create_task(pump())
