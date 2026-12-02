@@ -131,7 +131,9 @@ async def test_recall_returns_scored_memories() -> None:
     results = await service.recall("como funciona DI no FastAPI?", limit=5, min_score=0.5)
 
     embeddings.embed.assert_awaited_once_with("como funciona DI no FastAPI?")
-    store.search.assert_awaited_once_with(VECTOR, 5, 0.5, None, session_id=None)
+    store.search.assert_awaited_once_with(
+        VECTOR, 5, 0.5, None, session_id=None, source=None
+    )
     assert len(results) == 1
     assert results[0].id == "abc"
     assert results[0].score == 0.87

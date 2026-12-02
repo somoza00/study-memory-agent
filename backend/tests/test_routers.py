@@ -248,7 +248,29 @@ def test_search_memories_exposes_recall() -> None:
         body = resp.json()
         assert body[0]["id"] == "abc"
         assert body[0]["score"] == 0.9
-        memory.recall.assert_awaited_once_with("DI", 3, 0.7, "fastapi", session_id=None)
+        memory.recall.assert_awaited_once_with(
+            "DI", 3, 0.7, "fastapi", session_id=None, source=None
+        )
+    finally:
+        app.dependency_overrides.clear()
+
+
+def test_search_memories_forwards_source_filter() -> None:
+    """`?source=` chega ao recall — antes era ignorado em silêncio.
+
+    `GET /api/memories` já filtrava por `source` (campo indexado no Qdrant),
+    mas a busca não declarava o parâmetro: o FastAPI descarta query params
+    desconhecidos, então `?source=livro` devolvia memórias de TODAS as fontes
+    como se o filtro tivesse sido aplicado.
+    """
+    memory = _memory_mock()
+    memory.recall.return_value = []
+    app.dependency_overrides[get_memory_service] = lambda: memory
+    try:
+        client = TestClient(app)
+        resp = client.get("/api/memories/search", params={"q": "di", "source": "livro"})
+        assert resp.status_code == 200, resp.text
+        assert memory.recall.await_args.kwargs["source"] == "livro"
     finally:
         app.dependency_overrides.clear()
 
@@ -759,7 +781,9 @@ def test_search_uses_configured_recall_threshold(monkeypatch) -> None:
         client = TestClient(app)
         resp = client.get("/api/memories/search?q=di")
         assert resp.status_code == 200, resp.text
-        memory.recall.assert_awaited_once_with("di", 10, 0.42, None, session_id=None)
+        memory.recall.assert_awaited_once_with(
+            "di", 10, 0.42, None, session_id=None, source=None
+        )
     finally:
         app.dependency_overrides.clear()
 
@@ -790,7 +814,9 @@ def test_search_honours_explicit_min_score() -> None:
         client = TestClient(app)
         resp = client.get("/api/memories/search?q=di&min_score=0.9")
         assert resp.status_code == 200, resp.text
-        memory.recall.assert_awaited_once_with("di", 10, 0.9, None, session_id=None)
+        memory.recall.assert_awaited_once_with(
+            "di", 10, 0.9, None, session_id=None, source=None
+        )
     finally:
         app.dependency_overrides.clear()
 
@@ -1253,7 +1279,11 @@ def test_export_memories_markdown_is_readable() -> None:
 
 
 def test_export_memories_forwards_filters() -> None:
-    """`topic`/`session_id` do export chegam ao serviço (recorte do backup)."""
+    """`topic`/`session_id`/`source` do export chegam ao serviço (recorte do backup).
+
+    O `source` faltava: pedir `?source=agent` devolvia o backup INTEIRO (o
+    parâmetro desconhecido era descartado), com cara de arquivo filtrado.
+    """
     memory = AsyncMock()
     memory.list.return_value = ([], None)
     app.dependency_overrides[get_memory_service] = lambda: memory
@@ -1261,12 +1291,14 @@ def test_export_memories_forwards_filters() -> None:
     try:
         client = TestClient(app)
         resp = client.get(
-            "/api/memories/export", params={"topic": "react", "session_id": "s9"}
+            "/api/memories/export",
+            params={"topic": "react", "session_id": "s9", "source": "agent"},
         )
         assert resp.status_code == 200, resp.text
         kwargs = memory.list.await_args_list[0].kwargs
         assert kwargs["topic"] == "react"
         assert kwargs["session_id"] == "s9"
+        assert kwargs["source"] == "agent"
     finally:
         app.dependency_overrides.clear()
 
