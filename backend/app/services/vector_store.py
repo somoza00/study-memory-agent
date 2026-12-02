@@ -112,8 +112,9 @@ class VectorStore:
         min_score: float,
         topic: str | None = None,
         session_id: str | None = None,
+        source: str | None = None,
     ) -> list[ScoredPoint]:
-        """Retorna os pontos mais similares a `vector`, filtrados por `topic` e/ou `session_id`."""
+        """Retorna os pontos mais similares a `vector`, filtrados pelos campos informados."""
         await self._ensure_collection()
         conditions: list[FieldCondition] = []
         if topic is not None:
@@ -122,6 +123,13 @@ class VectorStore:
             conditions.append(
                 FieldCondition(key="session_id", match=MatchValue(value=session_id))
             )
+        # `source` é um dos campos indexados (`_PAYLOAD_INDEX_FIELDS`) e já era
+        # filtrável em `GET /api/memories`, mas não na busca: o endpoint de
+        # busca aceitava `?source=` e o FastAPI simplesmente ignorava o
+        # parâmetro desconhecido, devolvendo resultados de TODAS as fontes como
+        # se o filtro tivesse sido aplicado.
+        if source is not None:
+            conditions.append(FieldCondition(key="source", match=MatchValue(value=source)))
         query_filter: Filter | None = (
             Filter(must=conditions) if conditions else None  # type: ignore[arg-type]
         )

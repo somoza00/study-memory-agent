@@ -143,11 +143,20 @@ async def search_memories(
     ),
     topic: str | None = Query(default=None, max_length=120, description="Filtra por tópico."),
     session_id: str | None = Query(default=None, max_length=200, description="Filtra por sessão."),
+    source: str | None = Query(
+        default=None, max_length=200, description="Filtra por fonte (source)."
+    ),
     memory: MemoryService = Depends(get_memory_service),
 ) -> list[MemoryResult]:
     """Busca semântica nas memórias — expõe o `recall` (usado pelo agente) via HTTP.
 
     Declarada ANTES de `/memories/{memory_id}` para não ser capturada como id.
+
+    Os filtros são os MESMOS de `GET /api/memories` (`topic`, `session_id`,
+    `source`): antes o endpoint aceitava só os dois primeiros e um
+    `?source=...` era simplesmente ignorado (parâmetro desconhecido não é erro
+    no FastAPI), devolvendo memórias de todas as fontes como se o filtro
+    tivesse valido.
 
     Falha de embedding (OpenAI) vira 502 estruturado, espelhando `/api/chat` e os
     endpoints de memória. Sem isto, o `embed` do recall (que roda FORA do try do
@@ -155,7 +164,9 @@ async def search_memories(
     """
     threshold = settings.recall_score_threshold if min_score is None else min_score
     try:
-        return await memory.recall(q, limit, threshold, topic, session_id=session_id)
+        return await memory.recall(
+            q, limit, threshold, topic, session_id=session_id, source=source
+        )
     except OpenAIError as exc:
         raise HTTPException(
             status_code=502, detail=f"Falha ao gerar embedding: {exc}"
@@ -191,6 +202,9 @@ async def export_memories(
     session_id: str | None = Query(
         default=None, max_length=200, description="Exporta só uma sessão."
     ),
+    source: str | None = Query(
+        default=None, max_length=200, description="Exporta só uma fonte (source)."
+    ),
     format: Literal["json", "markdown"] = Query(
         default="json", description="Formato do arquivo exportado."
     ),
@@ -205,8 +219,12 @@ async def export_memories(
     sem o teto de 100 por request) e devolve um arquivo pronto para guardar.
 
     `format=json` (default) inclui a metadata e é reimportável; `format=markdown`
-    é o mesmo conteúdo legível, para leitura/diff. Filtros `topic`/`session_id`
-    exportam um recorte (ex.: só um tópico de estudo).
+    é o mesmo conteúdo legível, para leitura/diff. Filtros `topic`/`session_id`/
+    `source` exportam um recorte (ex.: só um tópico de estudo, ou só o que o
+    agente gravou com `source=agent`). Antes o `source` não existia aqui: o
+    filtro era ignorado em silêncio (parâmetro desconhecido não é erro no
+    FastAPI) e o "backup filtrado" saía com TUDO — um arquivo errado com cara de
+    certo.
 
     Qdrant fora → 503, nunca um arquivo vazio: um "backup" com 0 memória quando
     o banco está indisponível faria o usuário concluir que não tinha nada a
@@ -218,7 +236,11 @@ async def export_memories(
     cursor: str | None = None
     while True:
         page, next_cursor = await memory.list(
-            topic=topic, limit=_EXPORT_PAGE_SIZE, session_id=session_id, cursor=cursor
+            topic=topic,
+            limit=_EXPORT_PAGE_SIZE,
+            session_id=session_id,
+            cursor=cursor,
+            source=source,
         )
         if not page and cursor is not None:
             # Página vazia NO MEIO da varredura = a listagem falhou, não o fim

@@ -186,3 +186,48 @@ async def test_list_sessions_fallback_respects_limit_and_dedupes() -> None:
     store = make_store(client)
 
     assert await store.list_sessions(1) == ["sess-1"]
+
+
+class _SearchStubQdrant(_StubQdrant):
+    """Stub com `query_points`: registra o filtro montado pela busca."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.query_calls: list[dict[str, Any]] = []
+
+    async def query_points(self, **kwargs: Any) -> SimpleNamespace:
+        self.query_calls.append(kwargs)
+        return SimpleNamespace(points=[])
+
+
+async def test_search_builds_filter_with_every_supported_field() -> None:
+    """`search` filtra por `topic`, `session_id` E `source` (o campo é indexado).
+
+    `source` estava declarado como campo de filtro (`_PAYLOAD_INDEX_FIELDS`) e
+    era usado por `GET /api/memories`, mas a busca não o aceitava — quem pedia
+    `?source=` recebia resultados de todas as fontes sem nenhum aviso.
+    """
+    client = _SearchStubQdrant()
+    store = make_store(client)
+
+    await store.search(
+        [0.1, 0.2, 0.3], 5, 0.5, topic="fastapi", session_id="s1", source="livro"
+    )
+
+    conditions = client.query_calls[0]["query_filter"].must
+    assert [(cond.key, cond.match.value) for cond in conditions] == [
+        ("topic", "fastapi"),
+        ("session_id", "s1"),
+        ("source", "livro"),
+    ]
+
+
+async def test_search_without_source_leaves_it_out_of_the_filter() -> None:
+    """Sem `source`, o filtro não ganha condição vazia (busca em todas as fontes)."""
+    client = _SearchStubQdrant()
+    store = make_store(client)
+
+    await store.search([0.1, 0.2, 0.3], 5, 0.5, topic="fastapi")
+
+    conditions = client.query_calls[0]["query_filter"].must
+    assert [cond.key for cond in conditions] == ["topic"]

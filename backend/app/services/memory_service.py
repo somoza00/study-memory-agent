@@ -111,8 +111,9 @@ class MemoryService:
         min_score: float,
         topic: str | None = None,
         session_id: str | None = None,
+        source: str | None = None,
     ) -> list[MemoryResult]:
-        """Busca memórias relacionadas a `query`, filtradas por `topic` e/ou `session_id`.
+        """Busca memórias relacionadas a `query`, filtradas por `topic`, `session_id` e/ou `source`.
 
         Retorna lista vazia se o Qdrant estiver indisponível.
         """
@@ -126,7 +127,7 @@ class MemoryService:
         vector = await self._embeddings.embed(query)
         try:
             points = await self._store.search(
-                vector, limit, min_score, topic, session_id=session_id
+                vector, limit, min_score, topic, session_id=session_id, source=source
             )
             out: list[MemoryResult] = []
             for point in points:
