@@ -105,16 +105,28 @@ EMBEDDING_DIM=384
 ## Endpoints
 | Método | Rota | Descrição |
 | ------ | ---- | --------- |
-| GET    | `/health` | Prontidão do backend |
+| GET    | `/health` | Liveness: o processo está no ar (nunca depende do Qdrant) |
 | GET    | `/health/ready` | Readiness real: 503 quando o Qdrant não responde (é o que o healthcheck do Compose usa) |
+| GET    | `/api/health` | Saúde detalhada: reporta o Qdrant e degrada (`degraded`) sem 500 |
 | POST   | `/api/chat` | Resposta completa do agente: `{response, memories_used, session_id}` |
 | POST   | `/api/chat/stream` | Resposta em Server-Sent Events (tokens + `done`) |
-| GET    | `/api/memories?topic=&limit=` | Lista memórias (filtro opcional por tópico); 503 se o Qdrant estiver fora (não devolve lista vazia) |
-| GET    | `/api/memories/export?format=json\|markdown` | Backup de todas as memórias (filtros `topic`/`session_id`/`source`); 503 se o Qdrant estiver fora |
+| GET    | `/api/memories` | Lista memórias paginada por cursor. Filtros `topic`, `session_id`, `source`; `limit` 1–100 (default 20); `cursor` da página anterior. Devolve `X-Next-Cursor` (quando há mais) e `X-Total-Count`; cursor malformado é 422 e Qdrant fora é 503 (nunca lista vazia) |
+| POST   | `/api/memories` | Cria uma memória manualmente: `{text, topic, source, session_id}` → 201 `{id, persisted, metadata}` (502 se o embedding falhar) |
+| GET    | `/api/memories/{id}` | Detalhe de uma memória: 404 se não existir, 503 se o Qdrant estiver fora (não inventa "não encontrada") |
+| PATCH  | `/api/memories/{id}` | Edita só o texto de uma memória (re-embeda no MESMO id, preservando a metadata); 404/503/502 |
+| DELETE | `/api/memories/{id}` | Remove uma memória (204); 503 se o Qdrant não confirmar |
 | GET    | `/api/memories/search?q=` | Busca semântica (filtros `topic`/`session_id`/`source`, `min_score`, `limit` ≤ 50); 502 se o embedding falhar |
-| GET    | `/api/topics` | Tópicos distintos estudados |
-| PATCH  | `/api/topics` | Renomeia um tópico (e todas as memórias dele): `{topic, name}` |
-| DELETE | `/api/memories/{id}` | Remove uma memória |
+| GET    | `/api/memories/export?format=json\|markdown` | Backup de todas as memórias (filtros `topic`/`session_id`/`source`); 503 se o Qdrant estiver fora |
+| GET    | `/api/topics` | Tópicos distintos estudados (`limit` ≤ 200) |
+| GET    | `/api/topics/counts` | Tópicos com a contagem de memórias de cada um (sidebar), via `facet` do Qdrant |
+| PATCH  | `/api/topics` | Renomeia um tópico (e todas as memórias dele): `{topic, name}` — 404 se a origem não existe, 409 se o destino já existe |
+| DELETE | `/api/topics?topic=` | Remove todas as memórias de um tópico (204, idempotente) |
+| GET    | `/api/sessions` | Sessões de conversa que têm memórias (`limit` ≤ 200) |
+| DELETE | `/api/sessions/{session_id}` | Remove todas as memórias de uma sessão (204); 503 se o Qdrant não confirmar |
+
+As rotas `/api/*` exigem o header `X-API-Key` quando `API_KEY` está definida
+(em produção o `Settings` recusa subir sem ela); `/health`, `/health/ready` e
+`/api/health` ficam abertos para os healthchecks do Compose/orquestrador.
 
 ### Modelo por requisição (chat)
 Tanto `/api/chat` quanto `/api/chat/stream` aceitam `model` opcional no corpo —
@@ -157,13 +169,17 @@ Fases **1–4 concluídas**:
 - **F3** — agente Pydantic AI (tools `store_memory`, `recall_memory`, `list_topics`) + rotas de chat e memórias
 - **F4** — streaming SSE no backend + UI React/Tailwind (dark) com chat, tópicos e badge de memórias
 
-Pendências: **filtro de tópico no `/api/chat`**. O antigo fix #3 (resposta 503
-quando sem `OPENAI_API_KEY`) **não será mergeado**: o tratamento de erro do
-provider já foi coberto depois (o endpoint não-stream responde erro estruturado
-quando o provider falha) — mantê-lo conflitaria com o comportamento atual.
+O **filtro de tópico no `/api/chat` existe**: o corpo aceita `topic` (opcional) e
+o `recall` do chat passa a buscar só naquele tópico — tanto no `/api/chat`
+quanto no `/api/chat/stream`. O antigo fix #3 (resposta 503 quando sem
+`OPENAI_API_KEY`) **não foi mergeado**: o tratamento de erro do provider já foi
+coberto depois (o endpoint não-stream responde 502/503 estruturado quando o
+provider falha ou não está configurado) — mantê-lo conflitaria com o
+comportamento atual.
 
 **Robustez/ops aplicados depois das fases iniciais:** auth `X-API-Key`
 (fail-closed em produção), redação de segredos no logging, frontend rodando
 como usuário `node` (non-root), healthchecks de backend **e** frontend,
-`restart: unless-stopped`, `.editorconfig`, `.gitattributes`, Dependabot
-(pip/npm/docker/actions) e `Makefile` com os gates do CI.
+`restart: unless-stopped`, portas publicadas só no loopback, `.editorconfig`,
+`.gitattributes`, Dependabot (pip/npm/docker/docker-compose/actions) e `Makefile`
+com os gates do CI.
