@@ -21,6 +21,14 @@ updates:
     directory: "/frontend"
     schedule:
       interval: "weekly"
+    # A base da imagem do frontend tem de ser o MESMO major do `node-version`
+    # do CI (24 hoje): o `npm ci` + `npm run build` que o CI valida são o que a
+    # imagem serve. Um bump major automático (24 -> 26, que já aconteceu aqui)
+    # colocava a imagem à frente do CI sem ninguém notar. Suba os dois juntos e
+    # só então remova esta regra; patch/minor e o digest seguem automáticos.
+    ignore:
+      - dependency-name: "node"
+        update-types: ["version-update:semver-major"]
 
   # O docker-compose.yml da RAIZ também referencia imagens (qdrant/qdrant,
   # langfuse/langfuse, postgres, redis) e nenhuma delas era coberta: os blocos
