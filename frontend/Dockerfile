@@ -1,7 +1,15 @@
 # Imagem-base pinada por DIGEST (mesmo motivo do backend/Dockerfile): a tag
-# `26-alpine` é mutável e pode apontar para outra imagem sem nenhum diff aqui.
+# `24-alpine` é mutável e pode apontar para outra imagem sem nenhum diff aqui.
 # O Dependabot (`docker` em /frontend) mantém o digest atualizado.
-FROM node:26-alpine@sha256:8996bb5821d62a8fd9bb27c1cb07462f3fdce6e47d640c6a881ead0b064ce216
+#
+# Node 24, não 26: é a MESMA versão que o CI (`node-version: "24"` no job
+# `frontend`) e o `make frontend-build` usam para `npm ci` + `npm run build`.
+# A base estava em `26-alpine`, então a UI servida pelo `docker compose up`
+# rodava num runtime que nenhum gate exercitou — build e testes passavam no 24
+# e o container subia no 26 sem ninguém validar essa combinação. O bloco
+# `ignore` de `node` major no Dependabot (/frontend) trava a base no major do
+# CI; patch/minor e o digest continuam automáticos.
+FROM node:24-alpine@sha256:da569d43a16b0fb87cfd57abdbf55e8bf7175a19683ebca4328bbddb68061a4c
 
 WORKDIR /app
 
