@@ -83,7 +83,7 @@ services:
       start_period: 10s
 
   postgres:
-    image: postgres:16-alpine
+    image: postgres:19-alpine
     container_name: sma-langfuse-pg
     restart: unless-stopped
     profiles: [observability]
