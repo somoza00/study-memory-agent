@@ -14,12 +14,16 @@ dependencies = [
   "uvicorn[standard]>=0.32",
   "pydantic>=2.9",
   "pydantic-settings>=2.6",
-  # Piso por CVE (pip-audit): os avisos PYSEC-2026-2976/4274/4275/4283/4284
-  # atingem o pydantic-ai antigo (o mesmo vale para pydantic-ai-slim, que vem
-  # junto); a correcao pede >= 1.107.6 na linha 1.x ou >= 2.44.0 na 2.x, e a
-  # 2.x e a que o venv/imagem ja rodam. Sem teto inferior o resolvedor trazia
-  # uma versao vulneravel e o job dependency-audit quebrava.
-  "pydantic-ai>=2.44,<3",
+  # `pydantic-ai-slim[openai]`, nao o meta-pacote `pydantic-ai`: o meta puxa
+  # TODOS os extras (anthropic, google, evals, logfire, mcp, web) e o app usa so
+  # os provedores OpenAI-compativeis (Agent/RunContext + OpenAIChatModel +
+  # OpenAIProvider, todos no slim com o extra openai). O extra `mcp` era o que
+  # arrastava fastmcp-slim — e o fastmcp-slim 3.x/4.x exige majors de mcp
+  # diferentes, o que fazia o pip 24 do runner 3.11 backtracks por dezenas de
+  # candidatos ate estourar o timeout do job na etapa de Install.
+  # Piso >=2.44 por CVE (PYSEC-2026-2976/4274/4275/4283/4284 atingem o
+  # pydantic-ai/slim antigo; correcao: >=1.107.6 na 1.x ou >=2.44.0 na 2.x).
+  "pydantic-ai-slim[openai]>=2.44,<3",
   # Alinhado ao servidor do compose (qdrant/qdrant:v1.12.4): o cliente avisa
   # (e o pytest poluía o output) quando o minor do cliente passa o do servidor
   # em mais de 1. Subir o servidor é a alternativa — aí sobe este teto junto.
