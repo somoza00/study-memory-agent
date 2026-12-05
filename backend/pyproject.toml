@@ -38,19 +38,19 @@ dependencies = [
   # pydantic-ai, setuptools via grpcio-tools) e o resolvedor trazia versões com
   # CVE conhecida — o `pip-audit` acusava 33 advisories. Fixar o piso aqui faz
   # uma instalação nova (CI, imagem Docker) já nascer corrigida, sem esperar
-  # que alguma dep de cima suba o próprio requisito. (O `mcp` saiu do `<2`: ver
-  # o comentario dele abaixo — o piso agora e >=2.3.)
+  # que alguma dep de cima suba o próprio requisito. (O `mcp` deixou de ser
+  # fixado aqui: ver o comentario no fim da lista.)
   "certifi>=2026.10.19",
   "pyjwt>=2.15",
   "urllib3>=2.8",
   "setuptools>=84.1",
-  # Teto em <3 (era <2): o extra `mcp` do pydantic-ai 2.x depende de
-  # fastmcp-slim>=4, que exige mcp>=2.3 — com o `mcp<2` o resolvedor falhava em
-  # Python 3.11 (ResolutionImpossible) e o install da CI morria antes dos
-  # testes. O app NAO importa mcp direto (ele entra via pydantic-ai); o teto
-  # antigo existia por medo de quebra de API de um major que nao usamos. O <3
-  # mantem o limite do proximo major desconhecido.
-  "mcp>=2.3,<3",
+  # Sem piso/teto proprio para o `mcp`: ele NAO e importado pelo app, entra
+  # apenas pelo extra `mcp` do pydantic-ai, e o major exigido por esse extra
+  # muda com a versao do Python (fastmcp-slim 4.x exige mcp>=2.3 e Python>=3.12;
+  # no 3.11 o resolvedor so tem fastmcp-slim 3.x, que exige mcp<2). Fixar um
+  # range aqui so cria ResolutionImpossible numa das pernas da matrix — o que
+  # ditou o mcp sempre foi o pydantic-ai, e o pip-audit continua limpo com a
+  # versao que ele escolhe.
 ]
 
 [project.optional-dependencies]
