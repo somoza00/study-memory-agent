@@ -14,13 +14,24 @@ dependencies = [
   "uvicorn[standard]>=0.32",
   "pydantic>=2.9",
   "pydantic-settings>=2.6",
-  "pydantic-ai>=0.0.19",
+  # Piso por CVE (pip-audit): os avisos PYSEC-2026-2976/4274/4275/4283/4284
+  # atingem o pydantic-ai antigo (o mesmo vale para pydantic-ai-slim, que vem
+  # junto); a correcao pede >= 1.107.6 na linha 1.x ou >= 2.44.0 na 2.x, e a
+  # 2.x e a que o venv/imagem ja rodam. Sem teto inferior o resolvedor trazia
+  # uma versao vulneravel e o job dependency-audit quebrava.
+  "pydantic-ai>=2.44,<3",
   # Alinhado ao servidor do compose (qdrant/qdrant:v1.12.4): o cliente avisa
   # (e o pytest poluía o output) quando o minor do cliente passa o do servidor
   # em mais de 1. Subir o servidor é a alternativa — aí sobe este teto junto.
   "qdrant-client>=1.12,<1.20",
   "openai>=1.55",
-  "langfuse>=2.55",
+  # Teto <5: o langfuse 5.x passou a depender de fastmcp-slim>=4, que exige
+  # mcp>=2 — incompativel com o teto `mcp<2` logo abaixo (o resolvedor falhava
+  # com ResolutionImpossible e o install da CI morria antes de rodar ruff/mypy/
+  # pytest). O app NAO importa o SDK do langfuse: o tracing vai direto no
+  # endpoint OTLP dele (app/services/observability.py), entao subir de major
+  # nao traz nada — o que importa e nao deixar o resolvedor quebrar sozinho.
+  "langfuse>=2.55,<5",
   "python-dotenv>=1.0",
   # Pisos de segurança (--skip-editable no pip-audit): todas estas são deps
   # transitivas (certifi/urllib3 via requests+qdrant-client, PyJWT/mcp via
