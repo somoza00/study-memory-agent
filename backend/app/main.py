@@ -16,7 +16,7 @@ from app.api.deps import close_services
 from app.api.routers.chat import router as chat_router
 from app.api.routers.health import router as health_router
 from app.api.routers.memories import router as memories_router
-from app.core.logging import configure_logging
+from app.core.logging import RequestContextMiddleware, configure_logging
 from app.core.security import require_api_key
 from app.services.observability import configure_langfuse_otel
 
@@ -38,6 +38,11 @@ async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
 
 
 app = FastAPI(title="Study Memory Agent", version="0.1.0", lifespan=lifespan)
+
+# Request-id por request (e linha de acesso com status/duração). Fica FORA do
+# router: vale para /api, /health e o banner `/`. `configure_logging()` no
+# lifespan instala o formato que estampa o id em todas as linhas.
+app.add_middleware(RequestContextMiddleware)
 
 # Auth (X-API-Key) aplicada às rotas /api de chat e memórias; /health e
 # /api/health ficam abertos para o healthcheck de orquestração.
