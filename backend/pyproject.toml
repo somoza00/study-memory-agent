@@ -14,26 +14,47 @@ dependencies = [
   "uvicorn[standard]>=0.32",
   "pydantic>=2.9",
   "pydantic-settings>=2.6",
-  "pydantic-ai>=0.0.19",
+  # `pydantic-ai-slim[openai]`, nao o meta-pacote `pydantic-ai`: o meta puxa
+  # TODOS os extras (anthropic, google, evals, logfire, mcp, web) e o app usa so
+  # os provedores OpenAI-compativeis (Agent/RunContext + OpenAIChatModel +
+  # OpenAIProvider, todos no slim com o extra openai). O extra `mcp` era o que
+  # arrastava fastmcp-slim — e o fastmcp-slim 3.x/4.x exige majors de mcp
+  # diferentes, o que fazia o pip 24 do runner 3.11 backtracks por dezenas de
+  # candidatos ate estourar o timeout do job na etapa de Install.
+  # Piso >=2.44 por CVE (PYSEC-2026-2976/4274/4275/4283/4284 atingem o
+  # pydantic-ai/slim antigo; correcao: >=1.107.6 na 1.x ou >=2.44.0 na 2.x).
+  "pydantic-ai-slim[openai]>=2.44,<3",
   # Alinhado ao servidor do compose (qdrant/qdrant:v1.12.4): o cliente avisa
   # (e o pytest poluía o output) quando o minor do cliente passa o do servidor
   # em mais de 1. Subir o servidor é a alternativa — aí sobe este teto junto.
   "qdrant-client>=1.12,<1.20",
   "openai>=1.55",
-  "langfuse>=2.55",
+  # Teto <5: o app NAO importa o SDK do langfuse — o tracing vai direto no
+  # endpoint OTLP dele (app/services/observability.py). Um major novo nao traz
+  # nada aqui e ja custou caro: o 5.x puxa fastmcp-slim>=4 (que exige mcp>=2.3)
+  # e fez o `pip install` da CI resolver em cima de um grafo diferente do que a
+  # imagem roda. O teto mantem a resolucao deterministica num pacote que nao
+  # usamos; subir de major exige subir junto o piso do mcp e re-validar.
+  "langfuse>=2.55,<5",
   "python-dotenv>=1.0",
   # Pisos de segurança (--skip-editable no pip-audit): todas estas são deps
   # transitivas (certifi/urllib3 via requests+qdrant-client, PyJWT/mcp via
   # pydantic-ai, setuptools via grpcio-tools) e o resolvedor trazia versões com
   # CVE conhecida — o `pip-audit` acusava 33 advisories. Fixar o piso aqui faz
   # uma instalação nova (CI, imagem Docker) já nascer corrigida, sem esperar
-  # que alguma dep de cima suba o próprio requisito. `mcp<2` porque o 2.x é
-  # major com quebra de API.
+  # que alguma dep de cima suba o próprio requisito. (O `mcp` deixou de ser
+  # fixado aqui: ver o comentario no fim da lista.)
   "certifi>=2026.10.19",
   "pyjwt>=2.15",
   "urllib3>=2.8",
   "setuptools>=84.1",
-  "mcp>=1.30.0,<2",
+  # Sem piso/teto proprio para o `mcp`: ele NAO e importado pelo app, entra
+  # apenas pelo extra `mcp` do pydantic-ai, e o major exigido por esse extra
+  # muda com a versao do Python (fastmcp-slim 4.x exige mcp>=2.3 e Python>=3.12;
+  # no 3.11 o resolvedor so tem fastmcp-slim 3.x, que exige mcp<2). Fixar um
+  # range aqui so cria ResolutionImpossible numa das pernas da matrix — o que
+  # ditou o mcp sempre foi o pydantic-ai, e o pip-audit continua limpo com a
+  # versao que ele escolhe.
 ]
 
 [project.optional-dependencies]
