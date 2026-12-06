@@ -8,10 +8,31 @@ on:
 permissions:
   contents: read
 
+# Concorrência: um push novo no MESMO PR cancela o run anterior daquele grupo.
+# Sem isto, cada update de PR disparava de novo a matriz inteira (backend em 2
+# versões de Python + frontend + audit + compose + build das duas imagens +
+# Trivy) enquanto o run antigo seguia até o fim — minutos de runner validando um
+# commit que já não é o HEAD da branch, e dois runs do mesmo PR disputando o
+# status check que o branch protection lê. `cancel-in-progress` fica restrito a
+# `pull_request` de propósito: um run na `main` nunca é cancelado no meio.
+# É o mesmo bloco que os repos irmãos (myown-llm-gateway, evaluation-framework)
+# já declaram no CI deles.
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+# Teto por job: o default do GitHub é 360 minutos (6h). Sem teto explícito, um
+# `pip install`/`npm ci`/`docker build` travado em rede (registry ou PyPI que
+# aceita a conexão e não responde) segura o runner — e o PR — por horas, quando
+# o job saudável termina em poucos minutos. O backend no pior caso é o mais
+# caro (instala fastembed/onnxruntime via `[local-embeddings]`); o build das
+# imagens + Trivy é o mais lento. Os valores são folgados (~5x o tempo normal)
+# para não virar gate falso em dia de runner lento.
 jobs:
   backend:
     name: Backend ${{ matrix.python-version }} (ruff · mypy · pytest)
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     strategy:
       matrix:
         # 3.11 = mínimo declarado em `requires-python`; 3.14 = o que a imagem
@@ -41,6 +62,7 @@ jobs:
   frontend:
     name: Frontend (build · test)
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     defaults:
       run:
         working-directory: frontend
@@ -68,6 +90,7 @@ jobs:
     # então aqui ele quebra o build.
     name: Dependências (pip-audit)
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     defaults:
       run:
         working-directory: backend
@@ -100,6 +123,7 @@ jobs:
     # CI (o `make ci` até documentava a ausência).
     name: Compose (config)
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
       - name: Valida o docker-compose
@@ -118,6 +142,7 @@ jobs:
     # constroem a imagem a cada push/PR; aqui faltava o job equivalente.
     name: Imagens Docker (build)
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
       - name: Build imagem do backend
