@@ -97,6 +97,10 @@ class AgentService:
         self._memory = memory_service
         self._config = config
         self._agent: Agent[AgentDeps, str] | None = None
+        # Provedor construído em `_build_agent`: guardado para que o cliente HTTP
+        # dele (pool httpx próprio) tenha um dono e possa ser fechado no
+        # shutdown — ver `close()`.
+        self._provider: OpenAIProvider | None = None
         self._agent_error: Exception | None = None
         try:
             self._agent = self._build_agent()
@@ -113,6 +117,29 @@ class AgentService:
         if self._agent is None:
             raise ProviderNotConfiguredError(str(self._agent_error)) from self._agent_error
         return self._agent
+
+    async def close(self) -> None:
+        """Fecha o cliente HTTP do provedor do agente (idempotente, nunca levanta).
+
+        `AgentService` é singleton (`lru_cache` em `api/deps`) e o
+        `OpenAIProvider` segura um `AsyncOpenAI` com pool httpx próprio. O
+        `EmbeddingService` e o `VectorStore` já eram fechados no shutdown
+        (`close_services`), mas este cliente não estava registrado: em cada
+        ciclo de vida por app (testes com lifespan, `--reload` do uvicorn)
+        sobrava um pool órfão — e no caminho de `OPENAI_EXTRA_HEADERS` o cliente
+        era construído à mão aqui dentro, sem nenhuma referência externa para
+        fechá-lo.
+
+        Sem provedor (credencial ausente/endpoint inválido: `_agent` e
+        `_provider` ficam None) é no-op. A referência é zerada antes do `await`,
+        então uma segunda chamada também não faz nada.
+        """
+        provider, self._provider = self._provider, None
+        if provider is None:
+            return
+        client = getattr(provider, "client", None)
+        if client is not None:
+            await client.close()
 
     def _build_provider(self) -> OpenAIProvider:
         """Monta o provider do agente apontando para o endpoint configurado.
@@ -142,6 +169,10 @@ class AgentService:
     def _build_agent(self) -> Agent[AgentDeps, str]:
         """Constrói o agente, registra tools/instruções e ativa o OTEL nativo."""
         provider = self._build_provider()
+        # Guardado ANTES de montar o agente: se a construção do `Agent`/`Model`
+        # falhar depois disto, o cliente HTTP já existe e continua sendo nosso —
+        # `close()` tem de conseguir fechá-lo mesmo no caminho de erro.
+        self._provider = provider
         model = OpenAIChatModel(model_name=self._config.agent_model, provider=provider)
         agent = Agent[AgentDeps, str](
             model,

@@ -64,8 +64,15 @@ def get_memory_service() -> MemoryService:
 
 @lru_cache
 def get_agent_service() -> AgentService:
-    """Retorna o singleton de `AgentService` (memória injetada)."""
-    return AgentService(memory_service=get_memory_service())
+    """Retorna o singleton de `AgentService` (memória injetada).
+
+    Também registrado em `_closables`: o provedor do agente segura um
+    `AsyncOpenAI` com pool httpx próprio, que precisa ser fechado no shutdown
+    como os demais clientes de rede (ver `AgentService.close`).
+    """
+    service = AgentService(memory_service=get_memory_service())
+    _track(service)
+    return service
 
 
 async def close_services() -> None:

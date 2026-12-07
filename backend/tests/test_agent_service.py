@@ -130,6 +130,32 @@ def test_agent_without_extra_headers_keeps_plain_provider() -> None:
     assert "x-opencode-session" not in client.default_headers
 
 
+async def test_close_closes_the_provider_client_once() -> None:
+    """`close()` libera o pool httpx do provedor (e é idempotente)."""
+    from app.core.config import Settings
+
+    cfg = Settings(openai_api_key="x", openai_base_url="https://opencode.ai/zen/go/v1")
+    service = AgentService(memory_service=AsyncMock(), config=cfg)
+    client = service._provider.client  # type: ignore[union-attr]
+    assert client.is_closed() is False
+
+    await service.close()
+    await service.close()  # não pode levantar nem fechar duas vezes
+
+    assert client.is_closed() is True
+
+
+async def test_close_is_noop_without_provider() -> None:
+    """Sem credencial não há provedor/cliente: fechar não pode levantar."""
+    from app.core.config import Settings
+
+    service = AgentService(memory_service=AsyncMock(), config=Settings(openai_api_key=""))
+
+    await service.close()
+
+    assert service._provider is None
+
+
 # --- Provedor ausente: serviço sobe, chat responde 503 (nunca 500 cru) ---
 
 
