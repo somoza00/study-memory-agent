@@ -85,6 +85,40 @@ async def test_close_services_closes_tracked_singletons(monkeypatch: pytest.Monk
     assert deps.get_embedding_service.cache_info().currsize == 0
 
 
+async def test_close_services_closes_the_agent_provider_client(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """O cliente do provedor do AGENTE também é fechado no shutdown.
+
+    Antes só `VectorStore` e `EmbeddingService` eram registrados: o
+    `AsyncOpenAI` do agente (`OpenAIProvider.client`, com pool httpx próprio)
+    ficava aberto até o processo morrer (ou, no caminho de
+    `OPENAI_EXTRA_HEADERS`, sem nenhuma referência viva para fechá-lo).
+    """
+    from app.core.config import Settings
+    from app.services.agent_service import AgentService
+
+    def _agent_factory(memory_service: Any) -> AgentService:
+        return AgentService(
+            memory_service=memory_service,
+            config=Settings(openai_api_key="x", openai_base_url="https://example.invalid/v1"),
+        )
+
+    monkeypatch.setattr(deps, "AgentService", _agent_factory)
+    # O `MemoryService` não participa do teste: evita construir Qdrant/embeddings.
+    monkeypatch.setattr(deps, "MemoryService", lambda **_kwargs: _FakeClient())
+    deps.get_memory_service.cache_clear()
+    deps.get_agent_service.cache_clear()
+
+    service = deps.get_agent_service()
+    client = service._provider.client  # type: ignore[union-attr]
+    assert client.is_closed() is False
+
+    await deps.close_services()
+
+    assert client.is_closed() is True
+
+
 async def test_close_services_never_builds_unused_services(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
