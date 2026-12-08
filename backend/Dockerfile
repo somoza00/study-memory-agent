@@ -5,7 +5,7 @@
 # evaluation-framework) já seguem, e o Dependabot mantém o digest atualizado —
 # o bloco `docker` do .github/dependabot.yml cobre `/backend` e `/frontend`,
 # e o job `docker-build` do CI valida o build a cada push/PR.
-FROM python:3.14-slim@sha256:9aaa474097d094040649f2162a627c0049b408f52138d980916788d80f04802f
+FROM python:3.15-slim@sha256:08a4c22c92b79ec821a7ad49768480039ee5b7accac3955228e75366e30abc8e
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1
