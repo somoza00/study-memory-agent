@@ -47,4 +47,21 @@ ENTRYPOINT ["/app/docker-entrypoint.sh"]
 
 EXPOSE 8000
 
+# Healthcheck na PRÓPRIA imagem, não só no `docker-compose.yml`: o compose roda
+# este backend com um probe de `/health/ready` (503 quando o Qdrant não
+# responde), mas a imagem não tinha sonda nenhuma. `make docker-build` (e o job
+# `docker-build` do CI) constroem a MESMA imagem, e quem roda o artefato fora do
+# compose — `docker run`, Portainer, Nomad, systemd — ficava sem o que observar:
+# `docker ps` mostrava "Up" com o banco vetorial fora. É o mesmo padrão dos
+# repositórios irmãos (o Dockerfile do myown-llm-gateway e o do backend do
+# evaluation-framework já declaram `HEALTHCHECK`), e completa o hardening já
+# feito aqui (usuário non-root, curl presente só para o probe do compose).
+#
+# Porta INTERNA (fixa no CMD), nunca a do host (${BACKEND_PORT:-8001}); os
+# intervalos são os mesmos do healthcheck do serviço `backend` no compose.
+# `/health/ready` é readiness de verdade: responde 503 quando o Qdrant está
+# fora, então o container não aparece "saudável" sem o armazenamento vetorial.
+HEALTHCHECK --interval=15s --timeout=5s --start-period=20s --retries=5 \
+    CMD curl -fsS http://localhost:8000/health/ready || exit 1
+
 CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000"]
