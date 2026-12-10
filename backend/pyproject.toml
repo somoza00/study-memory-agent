@@ -35,7 +35,7 @@ dependencies = [
   # e fez o `pip install` da CI resolver em cima de um grafo diferente do que a
   # imagem roda. O teto mantem a resolucao deterministica num pacote que nao
   # usamos; subir de major exige subir junto o piso do mcp e re-validar.
-  "langfuse>=2.55,<5",
+  "langfuse>=2.55,<6",
   "python-dotenv>=1.0",
   # Pisos de segurança (--skip-editable no pip-audit): todas estas são deps
   # transitivas (certifi/urllib3 via requests+qdrant-client, PyJWT/mcp via
