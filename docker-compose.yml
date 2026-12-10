@@ -12,6 +12,26 @@ volumes:
   # container — sem isto, os ~470MB seriam rebaixados a cada `up`.
   fastembed_cache:
 
+# Teto de log por container. O driver `json-file` do Docker (o default) não
+# rotaciona NADA: cada container acumula o stdout inteiro em
+# /var/lib/docker/containers/<id>/<id>-json.log até o disco encher. Aqui isso
+# não é hipótese: o stack foi feito para ficar de pé 24/7 (`restart:
+# unless-stopped`), o backend grava uma linha por requisição (e o
+# /api/chat/stream mantém a conexão aberta com keepalive), o Vite do frontend
+# escreve cada rebuild/HMR, o Qdrant loga por collection e o Postgres loga por
+# conexão. Um disco cheio não derruba só este stack: o dockerd para de gravar e
+# TODO container da máquina começa a falhar. Com o teto, o pior caso por serviço
+# são 3 arquivos de 10MB (30MB) em vez de crescimento sem limite; `docker
+# compose logs` continua mostrando as últimas linhas, e o que se perde é o
+# histórico antigo — justamente o que ninguém lê. É o mesmo bloco que os stacks
+# irmãos (myown-llm-gateway, evaluation-framework) já usam no compose deles; a
+# AUSÊNCIA aqui era o que faltava, não a invenção.
+x-logging: &default-logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+
 x-backend-env: &backend-env
   QDRANT_HOST: ${QDRANT_HOST:-qdrant}
   QDRANT_PORT: ${QDRANT_PORT:-6333}
@@ -57,6 +77,7 @@ services:
   qdrant:
     image: qdrant/qdrant:v1.12.4
     container_name: sma-qdrant
+    logging: *default-logging
     restart: unless-stopped
     ports:
       # Só loopback: este Qdrant NÃO tem API key (o backend fala com ele pela
@@ -85,6 +106,7 @@ services:
   postgres:
     image: postgres:16-alpine
     container_name: sma-langfuse-pg
+    logging: *default-logging
     restart: unless-stopped
     profiles: [observability]
     environment:
@@ -103,6 +125,7 @@ services:
   redis:
     image: redis:7-alpine
     container_name: sma-langfuse-redis
+    logging: *default-logging
     restart: unless-stopped
     profiles: [observability]
     volumes:
@@ -122,6 +145,7 @@ services:
     # defina CLICKHOUSE_URL/CLICKHOUSE_USER/CLICKHOUSE_PASSWORD e troque a tag.
     image: langfuse/langfuse:2
     container_name: sma-langfuse
+    logging: *default-logging
     restart: unless-stopped
     profiles: [observability]
     depends_on:
@@ -156,6 +180,7 @@ services:
     build:
       context: ./backend
     container_name: sma-backend
+    logging: *default-logging
     restart: unless-stopped
     depends_on:
       qdrant:
@@ -196,6 +221,7 @@ services:
     build:
       context: ./frontend
     container_name: sma-frontend
+    logging: *default-logging
     restart: unless-stopped
     depends_on:
       backend:
