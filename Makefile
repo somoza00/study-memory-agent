@@ -19,6 +19,9 @@ lint:
 	cd backend && .venv/bin/ruff check app && .venv/bin/mypy app
 test:
 	cd backend && .venv/bin/ruff check app && .venv/bin/mypy app && .venv/bin/pytest
+# O `pytest` acima carrega o `addopts` do pyproject: `--cov=app
+# --cov-fail-under=85`. Cobertura abaixo do piso agora falha o alvo (e o CI,
+# que roda o mesmo comando) em vez de só aparecer no relatório de quem olhasse.
 # O CI usa `npm ci` (o package-lock.json está commitado): `npm install` podia
 # reescrever o lockfile localmente e mascarar um lock dessincronizado do
 # package.json — a divergência só aparecia no CI, depois do push.

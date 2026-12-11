@@ -8,6 +8,11 @@ build/
 .pytest_cache/
 .ruff_cache/
 .mypy_cache/
+# Artefatos do `pytest --cov` (o `make test`/CI gravam aqui)
+.coverage
+.coverage.*
+coverage.xml
+htmlcov/
 
 # Node
 node_modules/
