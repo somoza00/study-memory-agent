@@ -78,7 +78,13 @@ packages = ["app"]
 [tool.pytest.ini_options]
 pythonpath = ["."]
 asyncio_mode = "auto"
-addopts = "-q"
+# Cobertura obrigatória: 228 testes sem piso nenhum não impediam a regressão
+# silenciosa (feature nova entra sem teste e a cobertura cai sem ninguém ver).
+# O piso é 85% e não 100%: o alvo é travar QUEDA, não punir o caminho de erro
+# raro. Hoje o total é ~90% e o ponto fraco conhecido é `vector_store.py`
+# (caminhos que dependem de um Qdrant vivo, cobertos por contrato/mocks).
+# Espelha o `myown-llm-gateway`, que já roda com `--cov-fail-under=90`.
+addopts = "-q --cov=app --cov-report=term-missing --cov-fail-under=85"
 testpaths = ["tests"]
 
 [tool.ruff]
