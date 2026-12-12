@@ -56,7 +56,23 @@ class VectorStore:
         config: Settings = settings,
         vector_size: int | None = None,
     ) -> None:
-        self._client = client or AsyncQdrantClient(host=config.qdrant_host, port=config.qdrant_port)
+        # `api_key=None` (default quando `QDRANT_API_KEY` está vazio) mantém o
+        # Qdrant sem auth do compose local; com a chave definida, TODA chamada
+        # (collection_exists, upsert, search, facet, ping) já sai autenticada
+        # porque a credencial vive no cliente, não em cada método.
+        #
+        # `https=False` é OBRIGATÓRIO e explícito: o qdrant-client liga TLS
+        # sozinho quando recebe `api_key` (`https = api_key is not None` em
+        # qdrant_remote.py). O Qdrant do compose fala HTTP puro na rede interna,
+        # então sem isto definir `QDRANT_API_KEY` derrubava todo acesso vetorial
+        # com "SSL: WRONG_VERSION_NUMBER" — a chave virava um bug de transporte
+        # em vez de autenticação.
+        self._client = client or AsyncQdrantClient(
+            host=config.qdrant_host,
+            port=config.qdrant_port,
+            api_key=config.qdrant_api_key or None,
+            https=False,
+        )
         self._collection = config.qdrant_collection
         # Dimensão vem da config (`EMBEDDING_DIM`): precisa casar com o modelo de
         # embedding escolhido, que pode ser local (384) ou OpenAI (1536).
