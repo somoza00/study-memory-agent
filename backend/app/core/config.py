@@ -22,6 +22,14 @@ class Settings(BaseSettings):
     qdrant_host: str = "localhost"
     qdrant_port: int = 6333
     qdrant_collection: str = "study_memories"
+    # API key da REST/gRPC do Qdrant (opcional). Vazio = Qdrant sem auth, que é o
+    # default do compose local (portas publicadas só no loopback).
+    # Preencha quando o Qdrant NÃO for local-only: sem auth, quem alcança a porta
+    # pode ler e APAGAR a collection inteira (DELETE /collections/...). O mesmo
+    # valor vai para o server (`QDRANT__SERVICE__API_KEY`, no compose) e para o
+    # cliente (`QDRANT_API_KEY`, lido aqui pelo VectorStore) — se só um dos dois
+    # lados tiver a chave, o backend sobe e falha em toda operação vetorial.
+    qdrant_api_key: str = ""
     agent_model: str = "gpt-4o-mini"
     # Base URL OpenAI-compatível do MODELO DO AGENTE (ex.: OpenCode Zen, Ollama,
     # vLLM, LiteLLM). Vazio = endpoint padrão da OpenAI. Desacopla o projeto de

@@ -36,6 +36,10 @@ x-backend-env: &backend-env
   QDRANT_HOST: ${QDRANT_HOST:-qdrant}
   QDRANT_PORT: ${QDRANT_PORT:-6333}
   QDRANT_COLLECTION: ${QDRANT_COLLECTION:-study_memories}
+  # Mesmo valor do `QDRANT__SERVICE__API_KEY` abaixo (target de auth do server).
+  # Vazio = sem auth, como era antes; preenchido, o cliente passa a mandar a
+  # credencial em todas as chamadas (ver backend/app/services/vector_store.py).
+  QDRANT_API_KEY: ${QDRANT_API_KEY:-}
   OPENAI_API_KEY: ${OPENAI_API_KEY:-}
   EMBEDDING_MODEL: ${EMBEDDING_MODEL:-text-embedding-3-small}
   # Embeddings têm provedor próprio (o do agente pode não servir /embeddings,
@@ -79,9 +83,18 @@ services:
     container_name: sma-qdrant
     logging: *default-logging
     restart: unless-stopped
+    environment:
+      # Auth da REST/gRPC do Qdrant (nome de config do próprio Qdrant: os
+      # `__` viram `.` — `service.api_key`). Vazio = sem auth, o default local.
+      # Defina `QDRANT_API_KEY` no .env quando o Qdrant sair do loopback/rede
+      # interna: sem chave, qualquer um que alcance a porta apaga a collection.
+      # O backend recebe o MESMO valor em `x-backend-env`; com a chave só num
+      # dos lados, o /health/ready fica degraded e nenhuma operação vetorial
+      # passa (401 do Qdrant).
+      QDRANT__SERVICE__API_KEY: ${QDRANT_API_KEY:-}
     ports:
-      # Só loopback: este Qdrant NÃO tem API key (o backend fala com ele pela
-      # rede interna do compose, em qdrant:6333 — o publish não é necessário
+      # Só loopback: por default este Qdrant NÃO tem API key (o backend fala com
+      # ele pela rede interna do compose, em qdrant:6333 — o publish não é necessário
       # para isso). Publicado em 0.0.0.0 ele ficava alcançável por qualquer
       # máquina da rede local, e a API REST dele não tem autenticação: qualquer
       # um podia ler e APAGAR a coleção de memórias (DELETE /collections/...).
