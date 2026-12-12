@@ -79,7 +79,7 @@ x-backend-env: &backend-env
 
 services:
   qdrant:
-    image: qdrant/qdrant:v1.12.4
+    image: qdrant/qdrant:v1.20.3
     container_name: sma-qdrant
     logging: *default-logging
     restart: unless-stopped
