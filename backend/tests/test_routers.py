@@ -1120,6 +1120,47 @@ def test_list_memories_returns_503_when_storage_unavailable() -> None:
         app.dependency_overrides.clear()
 
 
+def test_list_memories_returns_503_when_scroll_fails_but_count_works() -> None:
+    """Scroll degradado + count respondendo ⇒ 503, não `200 []` com total > 0.
+
+    `MemoryService.list` engole a falha do Qdrant devolvendo `([], None)`, mas o
+    `count` é outra consulta e pode ter respondido. Era exatamente o buraco da
+    proteção anterior (que só olhava `count is None`): a rota devolvia
+    `200 []` + `X-Total-Count: 3`, indistinguível de "o histórico foi apagado".
+    """
+    memory = _memory_mock()
+    memory.list.return_value = ([], None)
+    memory.count.return_value = 3
+    app.dependency_overrides[get_memory_service] = lambda: memory
+    try:
+        client = TestClient(app)
+        resp = client.get("/api/memories")
+        assert resp.status_code == 503, resp.text
+        assert resp.headers.get("x-total-count") is None
+    finally:
+        app.dependency_overrides.clear()
+
+
+def test_list_memories_allows_empty_page_on_later_cursor() -> None:
+    """Página vazia COM cursor é legítima (fim da coleção) e continua 200.
+
+    O check só vale na primeira página: um cliente que repete o último cursor
+    recebe `[]` + `X-Total-Count` normalmente, sem virar 503.
+    """
+    memory = _memory_mock()
+    memory.list.return_value = ([], None)
+    memory.count.return_value = 3
+    app.dependency_overrides[get_memory_service] = lambda: memory
+    try:
+        client = TestClient(app)
+        resp = client.get(f"/api/memories?cursor={_MEMORY_ID}")
+        assert resp.status_code == 200, resp.text
+        assert resp.json() == []
+        assert resp.headers["x-total-count"] == "3"
+    finally:
+        app.dependency_overrides.clear()
+
+
 def test_chat_forwards_model_override() -> None:
     """`model` no corpo é repassado ao agente (override só desta execução)."""
     agent = _agent_mock()
