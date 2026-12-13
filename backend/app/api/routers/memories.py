@@ -122,6 +122,19 @@ async def list_memories(
             status_code=503,
             detail="armazenamento de memória indisponível: não é possível listar as memórias",
         )
+    # Primeira página VAZIA com `total > 0` só acontece se a listagem falhou:
+    # `MemoryService.list` degrada para `([], None)` quando o `scroll` do Qdrant
+    # estoura, enquanto o `count` (outra consulta) pode ter respondido — a
+    # proteção acima só olha o `count`, ou seja, seria atravessada justamente
+    # pelo caso em que o `scroll` caiu e a contagem não. O resultado seria um
+    # `200 []` com `X-Total-Count: 7`, exatamente o "parece que o histórico
+    # sumiu" que o contrato promete evitar. Com `cursor` informado uma página
+    # vazia é legítima (fim da coleção), por isso o check vale só na primeira.
+    if cursor is None and not items and total > 0:
+        raise HTTPException(
+            status_code=503,
+            detail="armazenamento de memória indisponível: não é possível listar as memórias",
+        )
     headers: dict[str, str] = {}
     if next_cursor:
         headers["X-Next-Cursor"] = next_cursor
