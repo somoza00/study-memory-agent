@@ -187,6 +187,41 @@ services:
       # loopback, só que aqui a sessão do admin estaria a uma senha default de
       # distância. O dashboard em http://localhost:3000 continua igual.
       - "127.0.0.1:${LANGFUSE_PORT:-3000}:3000"
+    healthcheck:
+      # Era o ÚNICO serviço do stack sem sonda. O Langfuse aparecia "Up" no
+      # `docker compose ps` mesmo sem conseguir servir a API (banco fora, boot
+      # ainda rodando as migrations, processo subindo em loop), então o
+      # dashboard de observabilidade parecia no ar e o trace das runs
+      # simplesmente não chegava — a mesma classe de problema que o
+      # `/health/ready` do backend resolve para o Qdrant.
+      #
+      # `wget --spider` porque a imagem não tem curl (verificado em
+      # langfuse/langfuse:2: `/usr/bin/wget` do busybox existe, `curl` não).
+      # A porta é a INTERNA (3000, fixa no processo), nunca ${LANGFUSE_PORT}.
+      #
+      # `http://$(hostname):3000`, NÃO `127.0.0.1`/`localhost`: este Next.js
+      # escuta no IP da interface do container (o `hostname`), não em 0.0.0.0
+      # nem no loopback — `ss -lnt` dentro de langfuse/langfuse:2 mostra
+      # `172.x.x.x:3000 LISTEN` e nada em 127.0.0.1. Um probe em localhost
+      # responde "Connection refused" com o app saudável, e o container ficaria
+      # permanentemente "unhealthy" (verificado: foi o que aconteceu na primeira
+      # versão desta sonda). CMD-SHELL é necessário para expandir `$(hostname)`.
+      #
+      # `?failIfDatabaseUnavailable=true` é o que faz a sonda significar algo:
+      # sem o parâmetro, `/api/public/health` devolve 200 mesmo com o banco
+      # inalcançável (o handler só executa `SELECT 1` quando o flag vem). Com
+      # ele, banco fora => 503 => container "unhealthy", em vez de verde.
+      test:
+        - "CMD-SHELL"
+        - "wget -q --spider \"http://$(hostname):3000/api/public/health?failIfDatabaseUnavailable=true\""
+      interval: 30s
+      timeout: 5s
+      retries: 5
+      # Next.js + migrações do Prisma antes de escutar: num database já migrado
+      # o app levou ~20s para responder aqui; num volume NOVO ele aplica as
+      # migrações pendentes primeiro. 60s de folga evita que as falhas desse
+      # primeiro boot contem contra um container saudável.
+      start_period: 60s
     networks: [sma]
 
   backend:
