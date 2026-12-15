@@ -1,2 +1,32 @@
+# Itens que NÃO entram no contexto de build da imagem do frontend.
+#
+# O Dockerfile faz `npm ci` e depois `COPY . .`, então tudo o que estiver nesta
+# pasta acaba na camada da imagem. Sem isto, só `node_modules/` e `dist/` eram
+# excluídos: o `.git` inteiro (histórico e qualquer credencial embutida em URL
+# de remote), os `.env*` locais (o Vite lê `.env.local`/`.env.production`; um
+# `VITE_API_KEY` de dev ia junto para a imagem) e caches de ferramenta eram
+# copiados. É a mesma regra que o `.dockerignore` do backend já aplica a
+# `.env`/`.env.*` e que o frontend do evaluation-framework documenta; aqui
+# faltava justamente no lado que roda o dev server lendo o ambiente do projeto.
 node_modules/
 dist/
+coverage/
+.vite/
+
+# Segredos e configuração local
+.env
+.env.*
+!.env.example
+
+# Git e metadados do editor/SO
+.git
+.gitignore
+.gitattributes
+.idea/
+.vscode/
+.DS_Store
+
+# Logs e artefatos de debug
+npm-debug.log*
+yarn-error.log*
+*.log
