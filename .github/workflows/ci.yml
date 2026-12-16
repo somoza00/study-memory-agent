@@ -8,6 +8,17 @@ on:
 permissions:
   contents: read
 
+# Actions de terceiro referenciadas por SHA de COMMIT, não por tag móvel
+# (`@v4`): uma tag pode ser reapontada pelo mantenedor — ou por quem
+# comprometer a conta dele — e o workflow passa a executar outro código sem
+# nenhum diff neste repositório, com o token deste job na mão. O bloco
+# `permissions: contents: read` acima limita o dano, mas não impede o código
+# estranho de rodar; o pin impede. As versões pinadas são as MESMAS que o CI do
+# evaluation-framework já usa (mesmos majors de checkout/setup-python/
+# setup-node); aqui elas ainda vinham por tag. O `trivy-action` já era pinado
+# assim. O comentário `# vX.Y.Z` não é decorativo: é o que o Dependabot lê para
+# continuar abrindo PR de atualização — sem ele o pin congela para sempre.
+
 # Concorrência: um push novo no MESMO PR cancela o run anterior daquele grupo.
 # Sem isto, cada update de PR disparava de novo a matriz inteira (backend em 2
 # versões de Python + frontend + audit + compose + build das duas imagens +
@@ -44,8 +55,8 @@ jobs:
       run:
         working-directory: backend
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v7
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: ${{ matrix.python-version }}
       - name: Install
@@ -67,8 +78,8 @@ jobs:
       run:
         working-directory: frontend
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v7
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: "24"
       - name: Install
@@ -95,8 +106,8 @@ jobs:
       run:
         working-directory: backend
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v7
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.11"
       - name: Install dependencies
@@ -125,7 +136,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - name: Valida o docker-compose
         # Sem .env (gitignored): todo valor usado tem default via
         # `${VAR:-default}`, então `config` renderiza exatamente o compose de um
@@ -144,7 +155,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - name: Build imagem do backend
         run: docker build -t sma-backend:ci ./backend
       - name: Build imagem do frontend
