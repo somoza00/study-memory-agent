@@ -86,7 +86,7 @@ services:
     # (myown-llm-gateway, evaluation-framework). O bloco `docker-compose` do
     # .github/dependabot.yml mantém o digest atualizado: patch de segurança
     # chega como PR com o digest novo, em vez de congelar a versão.
-    image: qdrant/qdrant:v1.12.4@sha256:241edb9d7778327516ef218f8c74e1bd61b5ea42cd4f193cb8d0896199705636
+    image: qdrant/qdrant:v1.20.3@sha256:688a2aad51c5d5321b475f797ba54d706c712988b80a20d4a56bc70b321f3649
     container_name: sma-qdrant
     logging: *default-logging
     restart: unless-stopped
