@@ -164,7 +164,7 @@ services:
     # subia em loop com "Error: CLICKHOUSE_URL is not configured" e o profile
     # `observability` não funcionava. Para v3: adicione o serviço do ClickHouse,
     # defina CLICKHOUSE_URL/CLICKHOUSE_USER/CLICKHOUSE_PASSWORD e troque a tag.
-    image: langfuse/langfuse:2@sha256:85c278dcab96c15db94191a5c1664f85aba2d7fb6771a00e99681c902c4b7015
+    image: langfuse/langfuse:3@sha256:314f4d79d6761299e4299dc646943f01bfabbc1daff286ab818245549aa5e9d6
     container_name: sma-langfuse
     logging: *default-logging
     restart: unless-stopped
