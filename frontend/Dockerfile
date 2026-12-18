@@ -32,4 +32,16 @@ USER node
 
 EXPOSE 5173
 
+# Healthcheck na PRÓPRIA imagem, não só no `docker-compose.yml`: o backend já
+# declara o seu no Dockerfile e o compose sonda o frontend via node, mas a
+# IMAGEM ficava sem sonda nenhuma — quem roda o artefato fora do compose
+# (`docker run`, Portainer, Nomad) via `docker ps` "Up" mesmo com o dev server
+# do Vite morto (processo em loop, porta não escutando). É a mesma sonda do
+# compose (`node -e fetch('http://localhost:5173')`, sem depender de curl — a
+# imagem node-alpine não traz curl) e o mesmo padrão dos Dockerfiles do backend
+# daqui e do frontend do evaluation-framework. A porta é a INTERNA (5173, fixa
+# no `vite.config.ts`/EXPOSE), nunca a do host (`${FRONTEND_PORT:-5174}`).
+HEALTHCHECK --interval=15s --timeout=5s --start-period=20s --retries=5 \
+    CMD node -e "fetch('http://localhost:5173').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"
+
 CMD ["npm", "run", "dev"]
