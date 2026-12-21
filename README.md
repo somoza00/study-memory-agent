@@ -160,7 +160,7 @@ cd backend && python3 -m venv .venv && .venv/bin/pip install -e ".[dev]" && \
 cd frontend && npm ci && npm run build && npm test
 ```
 
-> **Atalhos (Makefile):** `make config` (valida o compose), `make venv` (cria o `.venv` do backend), `make lint` (ruff+mypy), `make test` (ruff+mypy+pytest), `make audit` (CVE nas deps Python, como o job `dependency-audit` do CI), `make frontend-build` (npm ci + build), `make frontend-test` (testes do frontend), `make docker-build` (constrói as duas imagens, como o job `docker-build` do CI) e `make ci` (roda o CI inteiro localmente, na mesma ordem do workflow).
+> **Atalhos (Makefile):** `make up`/`make down`/`make logs`/`make build` (stack via compose), `make config` (valida o compose), `make venv` (cria o `.venv` do backend), `make lint` (ruff+mypy), `make test` (ruff+mypy+pytest), `make audit` (CVE nas deps Python, como o job `dependency-audit` do CI), `make frontend-build` (npm ci + build), `make frontend-test` (testes do frontend), `make docker-build` (constrói as duas imagens, como o job `docker-build` do CI), `make scan` (Trivy CRITICAL/HIGH nas duas imagens, como no CI — exige o binário `trivy`) e `make ci` (roda o CI inteiro localmente, na mesma ordem do workflow; `scan` fica de fora e roda à parte).
 
 ## Status
 Fases **1–4 concluídas**:

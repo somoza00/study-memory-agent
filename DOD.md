@@ -58,6 +58,8 @@ Pydantic AI, SSE e observabilidade Langfuse.
 
 🟢 **Nice-to-have**
 - [ ] Autenticação de usuário / multi-tenant (hoje `X-API-Key` compartilhada).
-- [ ] Paginação (`offset`) na listagem de memórias; edição de memória (PATCH).
+- [x] Paginação na listagem de memórias (cursor `limit`/`cursor`, headers
+      `X-Next-Cursor`/`X-Total-Count`) e edição de memória (`PATCH
+      /api/memories/{id}` re-embedando no mesmo id).
 - [ ] Seletor de modelo na UI (o provedor expõe a lista em `/v1/models`; o
       Pydantic AI aceita override por execução via `agent.run(model=...)`).
