@@ -16,6 +16,7 @@ from app.api.deps import close_services
 from app.api.routers.chat import router as chat_router
 from app.api.routers.health import router as health_router
 from app.api.routers.memories import router as memories_router
+from app.core.body_limit import MaxBodySizeMiddleware
 from app.core.config import settings
 from app.core.logging import RequestContextMiddleware, configure_logging
 from app.core.security import require_api_key
@@ -61,6 +62,14 @@ def create_app() -> FastAPI:
         docs_url=None if is_production else "/docs",
         redoc_url=None if is_production else "/redoc",
         openapi_url=None if is_production else "/openapi.json",
+    )
+
+    # Teto de bytes do corpo no nível ASGI (antes do parse): sem ele um POST
+    # gigante estoura memória antes de qualquer limite de campo rodar. Fica
+    # interno ao RequestContextMiddleware (adicionado depois = mais externo),
+    # então o 413 ainda sai com request-id/linha de acesso no log.
+    application.add_middleware(
+        MaxBodySizeMiddleware, max_bytes=settings.max_request_body_bytes
     )
 
     # Request-id por request (e linha de acesso com status/duração). Fica FORA
