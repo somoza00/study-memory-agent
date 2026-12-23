@@ -98,6 +98,15 @@ class Settings(BaseSettings):
     # "ok" — o processo está vivo, só a resposta não volta. É o mesmo remédio
     # já aplicado a EMBEDDING_TIMEOUT_SECONDS, que só cobria os embeddings.
     agent_timeout_seconds: float = 120.0
+    # Teto do corpo da requisição HTTP em bytes, aplicado no nível ASGI por
+    # `core/body_limit.py` ANTES do corpo ser lido/parseado. Os limites de
+    # campo do Pydantic (message até 10.000 chars, text até 4.000) só rodam
+    # depois que o body inteiro já está na memória; sem este teto um POST
+    # gigante (Content-Length enorme ou chunked) consumia RAM do processo sem
+    # sequer chegar à validação. 1 MB comporta com folga o schema (mensagem
+    # máxima ~40 KB em UTF-8) e corta payloads absurdos com 413. Mesmo remédio
+    # do evaluation-framework e do myown-llm-gateway.
+    max_request_body_bytes: int = 1_000_000
     # Tracing OTel → Langfuse. Desligado por default: sem o Langfuse no ar, o
     # exporter só gera ruído no log e timeout a cada span. Ligue junto com o
     # profile `observability` do compose.
@@ -137,6 +146,14 @@ class Settings(BaseSettings):
         """`AGENT_TIMEOUT_SECONDS=0`/negativo falharia toda resposta na hora."""
         if value <= 0:
             raise ValueError("AGENT_TIMEOUT_SECONDS precisa ser maior que zero")
+        return value
+
+    @field_validator("max_request_body_bytes")
+    @classmethod
+    def _positive_body_limit(cls, value: int) -> int:
+        """`MAX_REQUEST_BODY_BYTES=0`/negativo rejeitaria TODA requisição com 413."""
+        if value < 1:
+            raise ValueError("MAX_REQUEST_BODY_BYTES precisa ser maior que zero")
         return value
 
     @field_validator("recall_min_score", mode="before")
