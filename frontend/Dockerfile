@@ -9,7 +9,7 @@
 # e o container subia no 26 sem ninguém validar essa combinação. O bloco
 # `ignore` de `node` major no Dependabot (/frontend) trava a base no major do
 # CI; patch/minor e o digest continuam automáticos.
-FROM node:24-alpine@sha256:da569d43a16b0fb87cfd57abdbf55e8bf7175a19683ebca4328bbddb68061a4c
+FROM node:24-alpine@sha256:deb5d6677935319519001805859a80efb24b45a7e9e291f574809f3b938eba6f
 
 WORKDIR /app
 
