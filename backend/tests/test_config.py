@@ -123,3 +123,26 @@ def test_agent_timeout_must_be_positive(monkeypatch, value: str) -> None:
     monkeypatch.setenv("AGENT_TIMEOUT_SECONDS", value)
     with pytest.raises(ValidationError):
         Settings(_env_file=None)
+
+
+@pytest.mark.parametrize("value", ["nan", "inf", "-inf"])
+def test_agent_timeout_must_be_finite(monkeypatch, value: str) -> None:
+    """`nan`/`inf` passavam pelo `value <= 0` (comparação com nan é sempre False).
+
+    `AGENT_TIMEOUT_SECONDS=nan` deixava o app subir e então quebrava TODO chat
+    com `ValueError: cannot convert float NaN to integer` dentro do
+    `asyncio.wait_for`; `inf` desligava o teto e prendia o request para sempre
+    num provedor pendurado. Falhar no boot, apontando a variável, é o contrato
+    que o `0`/negativo já tinha.
+    """
+    monkeypatch.setenv("AGENT_TIMEOUT_SECONDS", value)
+    with pytest.raises(ValidationError):
+        Settings(_env_file=None)
+
+
+@pytest.mark.parametrize("value", ["nan", "inf", "-inf"])
+def test_embedding_timeout_must_be_finite(monkeypatch, value: str) -> None:
+    """Mesmo furo no timeout dos embeddings: `httpx.Timeout(nan/inf)` passava."""
+    monkeypatch.setenv("EMBEDDING_TIMEOUT_SECONDS", value)
+    with pytest.raises(ValidationError):
+        Settings(_env_file=None)

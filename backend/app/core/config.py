@@ -7,6 +7,7 @@ variáveis de ambiente obrigatórias (ex.: testes, CI).
 from __future__ import annotations
 
 import json
+import math
 from typing import Annotated, Literal
 
 from pydantic import field_validator, model_validator
@@ -135,17 +136,34 @@ class Settings(BaseSettings):
     @field_validator("embedding_timeout_seconds")
     @classmethod
     def _positive_embedding_timeout(cls, value: float) -> float:
-        """`EMBEDDING_TIMEOUT_SECONDS=0`/negativo falharia toda chamada na hora."""
-        if value <= 0:
-            raise ValueError("EMBEDDING_TIMEOUT_SECONDS precisa ser maior que zero")
+        """`EMBEDDING_TIMEOUT_SECONDS` precisa ser finito e > 0.
+
+        Zero/negativo falharia toda chamada na hora — e `nan` também passava
+        pelo `value <= 0` (qualquer comparação com `nan` é False): o app subia
+        com `EMBEDDING_TIMEOUT_SECONDS=nan`, o cliente nascia com
+        `httpx.Timeout(nan)` e a primeira chamada de embedding quebrava com um
+        erro obscuro. `inf` desligava o teto em silêncio, devolvendo o caso
+        "provedor aceita a conexão e trava" que o timeout existe para conter.
+        Mesmo `isfinite` que o evaluation-framework já usa nos intervalos dos
+        loops de background.
+        """
+        if not math.isfinite(value) or value <= 0:
+            raise ValueError("EMBEDDING_TIMEOUT_SECONDS precisa ser finito e maior que zero")
         return value
 
     @field_validator("agent_timeout_seconds")
     @classmethod
     def _positive_agent_timeout(cls, value: float) -> float:
-        """`AGENT_TIMEOUT_SECONDS=0`/negativo falharia toda resposta na hora."""
-        if value <= 0:
-            raise ValueError("AGENT_TIMEOUT_SECONDS precisa ser maior que zero")
+        """`AGENT_TIMEOUT_SECONDS` precisa ser finito e > 0.
+
+        `nan` passava pelo `value <= 0` e explodia em runtime:
+        `asyncio.wait_for(..., nan)` levanta `ValueError: cannot convert float
+        NaN to integer` em TODO chat (500 recorrente depois de um boot que
+        parecia saudável). `inf` faz `wait_for` nunca estourar, desligando o
+        teto que impede o request de ficar preso num provedor pendurado.
+        """
+        if not math.isfinite(value) or value <= 0:
+            raise ValueError("AGENT_TIMEOUT_SECONDS precisa ser finito e maior que zero")
         return value
 
     @field_validator("max_request_body_bytes")
