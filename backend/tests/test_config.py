@@ -146,3 +146,18 @@ def test_embedding_timeout_must_be_finite(monkeypatch, value: str) -> None:
     monkeypatch.setenv("EMBEDDING_TIMEOUT_SECONDS", value)
     with pytest.raises(ValidationError):
         Settings(_env_file=None)
+
+
+@pytest.mark.parametrize("value", ["nan", "inf", "-inf", "-0.1", "1.5"])
+def test_recall_min_score_must_be_finite_and_in_unit_range(monkeypatch, value: str) -> None:
+    """O limiar do recall virava 0.0 (`nan`) ou 1.0 (`inf`) no clamp silencioso."""
+    monkeypatch.setenv("RECALL_MIN_SCORE", value)
+    with pytest.raises(ValidationError):
+        Settings(_env_file=None)
+
+
+@pytest.mark.parametrize("value", ["0", "0.55", "1"])
+def test_recall_min_score_bounds_are_accepted(monkeypatch, value: str) -> None:
+    """Os extremos 0 e 1 são limiares válidos (o Query da API aceita ambos)."""
+    monkeypatch.setenv("RECALL_MIN_SCORE", value)
+    assert Settings(_env_file=None).recall_score_threshold == float(value)

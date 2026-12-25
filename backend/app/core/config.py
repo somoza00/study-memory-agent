@@ -182,6 +182,26 @@ class Settings(BaseSettings):
             return None
         return value
 
+    @field_validator("recall_min_score")
+    @classmethod
+    def _recall_score_finite_in_unit_range(cls, value: float | None) -> float | None:
+        """`RECALL_MIN_SCORE` precisa ser finito e estar em [0, 1].
+
+        O endpoint `/api/memories/search` já prende `min_score` em `ge=0, le=1`,
+        mas a variável de ambiente não tinha limite nenhum. `nan`/`inf` passam
+        pelo clamp `max(0.0, min(score, 1.0))` do MemoryService de forma
+        silenciosa e viram outro limiar: `nan` vira 0.0 (recall traz qualquer
+        coisa, enchendo o prompt do agente de memória irrelevante) e `inf` vira
+        1.0 (nenhuma memória é recuperada e o agente "esquece" tudo). Fora de
+        [0, 1] não existe limiar de similaridade com sentido — falhar no boot,
+        como os timeouts, é melhor do que subir com o recall desarmado.
+        """
+        if value is None:
+            return None
+        if not math.isfinite(value) or not 0.0 <= value <= 1.0:
+            raise ValueError("RECALL_MIN_SCORE precisa ser finito e estar entre 0 e 1")
+        return value
+
     @field_validator("openai_extra_headers", mode="before")
     @classmethod
     def _blank_extra_headers_means_none(cls, value: object) -> object:
