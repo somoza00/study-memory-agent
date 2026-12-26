@@ -11,6 +11,7 @@ from datetime import date
 from unittest.mock import AsyncMock, patch
 
 import pytest
+from pydantic_ai.models.openai import OpenAIChatModel
 
 from app.core.config import Settings
 from app.models.memory import MemoryMetadata, MemoryResult
@@ -247,19 +248,86 @@ async def test_chat_honours_session_scoped_recall() -> None:
     memory.recall.assert_awaited_once_with("oi", 5, 0.7, None, session_id="s1")
 
 
-async def test_chat_passes_model_override_to_agent_run() -> None:
-    """`model` informado vira `agent.run(..., model=...)` — override por execução."""
+async def test_chat_passes_model_override_built_on_configured_provider() -> None:
+    """`model` informado vira um `OpenAIChatModel` NO provedor configurado.
+
+    O valor é um nome de modelo ('gpt-4o-mini', 'llama3.2'), como o README e o
+    `ChatRequest` documentam. Repassá-lo como `str` ao Pydantic AI fazia o
+    `infer_model` exigir o formato `provider:model`: um nome simples levantava
+    `UserError("Unknown model")` (502 no router) e a forma com prefixo criava um
+    provider novo a partir do ambiente, ignorando `OPENAI_BASE_URL`/`OPENAI_API_KEY`
+    deste deploy. O override tem de sair com o provider configurado.
+    """
     memory, _results = _memory_mock()
     fake_agent = AsyncMock()
     run_result = AsyncMock()
     run_result.output = "ok"
     fake_agent.run.return_value = run_result
+    config = Settings(
+        _env_file=None,
+        openai_api_key="***",
+        openai_base_url="https://endpoint.local/v1",
+    )
 
     with patch.object(AgentService, "_build_agent", return_value=fake_agent):
-        service = AgentService(memory_service=memory)  # type: ignore[arg-type]
+        service = AgentService(memory_service=memory, config=config)  # type: ignore[arg-type]
+        # `_build_agent` está mockado, então o provider (construído por ele em
+        # produção) é montado aqui pelo mesmo método.
+        service._provider = service._build_provider()
         await service.chat("oi", session_id="s1", model="gpt-4o-mini")
 
-    assert fake_agent.run.await_args.kwargs["model"] == "gpt-4o-mini"
+    override = fake_agent.run.await_args.kwargs["model"]
+    assert isinstance(override, OpenAIChatModel)
+    assert override.model_name == "gpt-4o-mini"
+    assert override.provider is service._provider
+
+
+class _RunStreamStub:
+    """Stream determinístico de `run_stream`: emite um delta e encerra."""
+
+    async def __aenter__(self) -> _RunStreamStub:
+        return self
+
+    async def __aexit__(self, *exc_info: object) -> bool:
+        return False
+
+    async def stream_text(self, *, delta: bool = False):
+        del delta
+        yield "ok"
+
+
+class _StreamAgentStub:
+    """Agente mínimo cujo `run_stream` devolve o stream direto (não é async def)."""
+
+    def __init__(self) -> None:
+        self.kwargs: dict[str, object] = {}
+
+    def run_stream(self, *args: object, **kwargs: object) -> _RunStreamStub:
+        del args
+        self.kwargs = kwargs
+        return _RunStreamStub()
+
+
+async def test_stream_chat_passes_model_override_built_on_configured_provider() -> None:
+    """O override também vale no `/api/chat/stream`: mesmo modelo, mesmo provider."""
+    memory, _results = _memory_mock()
+    fake_agent = _StreamAgentStub()
+    config = Settings(
+        _env_file=None,
+        openai_api_key="***",
+        openai_base_url="https://endpoint.local/v1",
+    )
+
+    with patch.object(AgentService, "_build_agent", return_value=fake_agent):
+        service = AgentService(memory_service=memory, config=config)  # type: ignore[arg-type]
+        service._provider = service._build_provider()
+        async for _event in service.stream_chat("oi", session_id="s1", model="llama3.2"):
+            pass
+
+    override = fake_agent.kwargs["model"]
+    assert isinstance(override, OpenAIChatModel)
+    assert override.model_name == "llama3.2"
+    assert override.provider is service._provider
 
 
 async def test_chat_without_model_keeps_configured_model() -> None:

@@ -247,6 +247,25 @@ class AgentService:
         """
         return session_id if self._config.recall_scope == "session" else None
 
+    def _model_for_override(self, model: str | None) -> OpenAIChatModel | None:
+        """Modelo do override `model`, no provedor CONFIGURADO (não no default da OpenAI).
+
+        O `model` do request é um NOME de modelo (ver `ChatRequest`: 'gpt-4o-mini',
+        'llama3.2') — é o que o README/OpenAPI prometem. Passá-lo como `str` ao
+        Pydantic AI fazia `infer_model` interpretá-lo como `provider:model`:
+        um nome simples levantava `UserError("Unknown model: ...")` (o router
+        transformava em 502 "erro interno") e a forma `openai:gpt-4o-mini`
+        construía um provider NOVO a partir do ambiente — ignorando
+        `OPENAI_BASE_URL`, `OPENAI_API_KEY` e `OPENAI_EXTRA_HEADERS` configurados.
+        Montando o `OpenAIChatModel` com `self._provider`, o override vale só
+        para aquela execução e continua falando com o endpoint deste deploy.
+        """
+        if model is None:
+            return None
+        if self._provider is None:  # pragma: no cover - _require_agent já levantou
+            raise ProviderNotConfiguredError(str(self._agent_error))
+        return OpenAIChatModel(model_name=model, provider=self._provider)
+
     async def chat(
         self,
         message: str,
@@ -281,7 +300,9 @@ class AgentService:
         # travado segurava o request — e a UI — por ~30min.
         try:
             async with asyncio.timeout(self._config.agent_timeout_seconds):
-                result = await agent.run(message, deps=deps, model=model)
+                result = await agent.run(
+                    message, deps=deps, model=self._model_for_override(model)
+                )
         except TimeoutError as exc:
             raise AgentTimeoutError(
                 f"o provedor não respondeu em {self._config.agent_timeout_seconds:g}s"
@@ -324,7 +345,9 @@ class AgentService:
         # nunca estourava o read timeout (a UI ficava "gerando" para sempre).
         try:
             async with asyncio.timeout(self._config.agent_timeout_seconds):
-                async with agent.run_stream(message, deps=deps, model=model) as agent_run:
+                async with agent.run_stream(
+                    message, deps=deps, model=self._model_for_override(model)
+                ) as agent_run:
                     async for delta in agent_run.stream_text(delta=True):
                         yield StreamEvent(type="token", content=delta)
         except TimeoutError as exc:
