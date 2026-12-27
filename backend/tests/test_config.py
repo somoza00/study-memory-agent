@@ -161,3 +161,37 @@ def test_recall_min_score_bounds_are_accepted(monkeypatch, value: str) -> None:
     """Os extremos 0 e 1 são limiares válidos (o Query da API aceita ambos)."""
     monkeypatch.setenv("RECALL_MIN_SCORE", value)
     assert Settings(_env_file=None).recall_score_threshold == float(value)
+
+
+# --- OPENAI_API_KEY vazio: "sem chave", não string vazia ---
+
+
+@pytest.mark.parametrize("blank", ["", "   "])
+def test_blank_openai_api_key_means_unset(monkeypatch, blank: str) -> None:
+    """`OPENAI_API_KEY=` vazio (o que vem no `.env.example`) vira None."""
+    monkeypatch.setenv("OPENAI_API_KEY", blank)
+    assert Settings(_env_file=None).openai_api_key is None
+
+
+def test_blank_openai_key_allows_keyless_local_endpoint(monkeypatch) -> None:
+    """Base URL local + chave vazia: o agente sobe com placeholder, não 503.
+
+    Antes a string vazia era passada ao `OpenAIProvider`/`AsyncOpenAI`, que
+    levantava `OpenAIError: Missing credentials` na construção do agente —
+    deixando o chat 503 mesmo com `OPENAI_BASE_URL` apontando para um
+    Ollama/vLLM sem autenticação.
+    """
+    from unittest.mock import AsyncMock
+
+    from app.services.agent_service import AgentService
+
+    monkeypatch.setenv("OPENAI_API_KEY", "")
+    monkeypatch.setenv("OPENAI_BASE_URL", "http://localhost:11434/v1")
+    cfg = Settings(_env_file=None)
+
+    service = AgentService(memory_service=AsyncMock(), config=cfg)
+
+    assert service._agent_error is None
+    assert service._agent is not None
+    client = service._agent.model.provider.client  # type: ignore[attr-defined]
+    assert str(client.base_url).startswith("http://localhost:11434/v1")

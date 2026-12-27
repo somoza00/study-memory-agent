@@ -19,7 +19,7 @@ class Settings(BaseSettings):
 
     model_config = SettingsConfigDict(env_file=".env", extra="ignore", case_sensitive=False)
 
-    openai_api_key: str = ""
+    openai_api_key: str | None = None
     qdrant_host: str = "localhost"
     qdrant_port: int = 6333
     qdrant_collection: str = "study_memories"
@@ -116,6 +116,25 @@ class Settings(BaseSettings):
     langfuse_public_key: str = "pk-local"
     langfuse_secret_key: str = "sk-local"
 
+    @field_validator("openai_api_key", mode="before")
+    @classmethod
+    def _blank_openai_key_means_unset(cls, value: object) -> object:
+        """`OPENAI_API_KEY=` vazio no `.env` significa "sem chave", não string vazia.
+
+        O `OpenAIProvider` do Pydantic AI só usa o placeholder `api-key-not-set`
+        (para endpoints OpenAI-compatíveis locais que dispensam chave, como
+        Ollama/vLLM) quando `api_key is None`. Uma string vazia chega ao
+        `AsyncOpenAI`, que levanta `OpenAIError: Missing credentials` já na
+        construção do agente — então o chat respondia 503 mesmo com
+        `OPENAI_BASE_URL` apontando para um endpoint local sem auth (o `.env`
+        copiado do `.env.example` traz `OPENAI_API_KEY=` vazio). Vazio vira
+        None e o provider decide: placeholder quando há `OPENAI_BASE_URL`, erro
+        claro apontando a variável quando o destino é a OpenAI direta.
+        """
+        if isinstance(value, str) and not value.strip():
+            return None
+        return value
+
     @field_validator("api_key", mode="before")
     @classmethod
     def _blank_api_key_means_disabled(cls, value: str | None) -> str | None:
@@ -126,12 +145,32 @@ class Settings(BaseSettings):
     @property
     def embedding_key(self) -> str:
         """Chave do endpoint de embeddings (cai para a do agente se não houver)."""
-        return self.embedding_api_key or self.openai_api_key
+        return self.embedding_api_key or self.openai_api_key or ""
 
     @property
     def embedding_endpoint(self) -> str | None:
         """Base URL efetiva dos embeddings (`EMBEDDING_BASE_URL` ou herda a do agente)."""
         return self.embedding_base_url or self.openai_base_url
+
+    @model_validator(mode="after")
+    def _keyless_local_endpoint_needs_explicit_placeholder(self) -> Settings:
+        """`OPENAI_BASE_URL` sem chave vira placeholder explícito, não None.
+
+        O `OpenAIProvider` do Pydantic AI só usa `api-key-not-set` quando
+        `api_key is None` **e** `OPENAI_API_KEY` não existe no ambiente. O
+        compose injeta a variável SEMPRE (`OPENAI_API_KEY: ${OPENAI_API_KEY:-}`)
+        e o `.env` copiado do `.env.example` traz `OPENAI_API_KEY=` vazio, então
+        o ambiente chega com a chave presente-mas-vazia: `None` passaria direto
+        ao `AsyncOpenAI`, que levanta `OpenAIError: Missing credentials` já na
+        construção do agente — chat respondia 503 mesmo com `OPENAI_BASE_URL`
+        apontando para um Ollama/vLLM local sem autenticação. Com o placeholder
+        explícito, o endpoint sem key (que ignora o header) funciona; sem
+        `OPENAI_BASE_URL`, a chave continua None e a OpenAI direta segue
+        falhando fechado com o erro claro de credencial ausente.
+        """
+        if self.openai_api_key is None and self.openai_base_url:
+            self.openai_api_key = "api-key-not-set"
+        return self
 
     @field_validator("embedding_timeout_seconds")
     @classmethod
