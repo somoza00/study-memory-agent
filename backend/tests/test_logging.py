@@ -127,3 +127,41 @@ def test_known_secrets_skips_blank_embedding_key(monkeypatch) -> None:
     monkeypatch.setattr(app_logging.settings, "embedding_api_key", "")
 
     assert "" not in app_logging._known_secrets()
+
+
+def test_known_secrets_includes_qdrant_api_key(monkeypatch) -> None:
+    """`QDRANT_API_KEY` é credencial do banco vetorial e precisa ser redigida.
+
+    O servidor do compose recebe a mesma chave em `QDRANT__SERVICE__API_KEY`;
+    um erro do qdrant-client que ecoe a chave não pode sair inteiro no log —
+    mesmo buraco já corrigido para `EMBEDDING_API_KEY`.
+    """
+    from app.core import logging as app_logging
+
+    secret = "qdrant-secret-key-0001"
+    monkeypatch.setattr(app_logging.settings, "qdrant_api_key", secret)
+
+    assert secret in app_logging._known_secrets()
+
+    record = logging.LogRecord(
+        name="app.services.vector_store",
+        level=logging.ERROR,
+        pathname=__file__,
+        lineno=1,
+        msg=f"401 unauthorized (api-key: {secret})",
+        args=(),
+        exc_info=None,
+    )
+    app_logging.SecretRedactionFilter(app_logging._known_secrets()).filter(record)
+
+    assert secret not in record.msg
+    assert "***" in record.msg
+
+
+def test_known_secrets_skips_blank_qdrant_key(monkeypatch) -> None:
+    """Qdrant sem auth (`QDRANT_API_KEY` vazio) não vira segredo vazio."""
+    from app.core import logging as app_logging
+
+    monkeypatch.setattr(app_logging.settings, "qdrant_api_key", "")
+
+    assert "" not in app_logging._known_secrets()

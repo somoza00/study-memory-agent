@@ -99,6 +99,11 @@ def _known_secrets() -> list[str]:
         # provided: sk-...") saía inteiro no log de `/api/memories`, no recall do
         # chat e em qualquer traceback — justamente a chave que não era redigida.
         settings.embedding_api_key,
+        # `QDRANT_API_KEY` é credencial de acesso ao banco vetorial (o servidor
+        # do compose aceita a mesma chave em `QDRANT__SERVICE__API_KEY`): um
+        # erro do qdrant-client que ecoe o header/chave não pode sair inteiro
+        # no log — mesmo buraco que a `EMBEDDING_API_KEY` tinha.
+        settings.qdrant_api_key,
         settings.api_key,
         settings.langfuse_secret_key,
         settings.langfuse_public_key,
