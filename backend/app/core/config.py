@@ -213,6 +213,39 @@ class Settings(BaseSettings):
             raise ValueError("MAX_REQUEST_BODY_BYTES precisa ser maior que zero")
         return value
 
+    @field_validator("qdrant_port")
+    @classmethod
+    def _valid_qdrant_port(cls, value: int) -> int:
+        """`QDRANT_PORT` precisa ser uma porta TCP válida (1..65535).
+
+        Fora desse intervalo o `AsyncQdrantClient` recebe uma porta inválida:
+        a construção do cliente pode nem levantar, mas TODA operação vetorial
+        falha em runtime e o backend responde 503 (memórias somem, store vira
+        `persisted=False`) sem nenhum erro no boot — o operador só descobre
+        olhando `/health/ready`. Falhar no boot, como os demais knobs.
+        """
+        if not 1 <= value <= 65535:
+            raise ValueError("QDRANT_PORT precisa estar entre 1 e 65535")
+        return value
+
+    @field_validator("embedding_dim", "recall_limit")
+    @classmethod
+    def _positive_embedding_and_recall(cls, value: int) -> int:
+        """`EMBEDDING_DIM` e `RECALL_LIMIT` precisam ser >= 1.
+
+        `EMBEDDING_DIM=0`/negativo deixa o boot passar, mas `_check_dim` compara
+        `len(vector) != 0` em TODO embedding: `POST /api/memories`, o recall do
+        chat e a busca falham com 502 depois de a API já ter subido "saudável"
+        (e, se a collection ainda não existir, o Qdrant também recusa criar um
+        vetor de dimensão zero). `RECALL_LIMIT=0` era clampado em silêncio para
+        1 pelo `MemoryService.recall`, então o operador pedia 0 e recebia 1 sem
+        aviso — o contrato é "quantas memórias o chat recupera". Falhar no boot
+        é melhor do que subir com o recall/embeddings quebrados em runtime.
+        """
+        if value < 1:
+            raise ValueError("EMBEDDING_DIM e RECALL_LIMIT precisam ser maiores ou iguais a 1")
+        return value
+
     @field_validator("recall_min_score", mode="before")
     @classmethod
     def _blank_recall_score_means_unset(cls, value: object) -> object:
