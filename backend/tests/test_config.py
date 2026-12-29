@@ -195,3 +195,41 @@ def test_blank_openai_key_allows_keyless_local_endpoint(monkeypatch) -> None:
     assert service._agent is not None
     client = service._agent.model.provider.client  # type: ignore[attr-defined]
     assert str(client.base_url).startswith("http://localhost:11434/v1")
+
+
+# --- Porta do Qdrant / dimensão do embedding / limite do recall ---
+
+
+@pytest.mark.parametrize("value", ["0", "65536", "-1"])
+def test_invalid_qdrant_port_is_rejected(monkeypatch, value: str) -> None:
+    """Porta fora de 1..65535 quebrava toda operação vetorial em runtime (503)."""
+    monkeypatch.setenv("QDRANT_PORT", value)
+    with pytest.raises(ValidationError):
+        Settings(_env_file=None)
+
+
+@pytest.mark.parametrize("value", ["6333", "1", "65535"])
+def test_valid_qdrant_port_is_accepted(monkeypatch, value: str) -> None:
+    monkeypatch.setenv("QDRANT_PORT", value)
+    assert Settings(_env_file=None).qdrant_port == int(value)
+
+
+@pytest.mark.parametrize("var", ["EMBEDDING_DIM", "RECALL_LIMIT"])
+@pytest.mark.parametrize("value", ["0", "-1"])
+def test_non_positive_embedding_dim_and_recall_limit_are_rejected(
+    monkeypatch, var: str, value: str
+) -> None:
+    """`EMBEDDING_DIM<=0` quebrava todo embedding com 502 depois do boot saudável;
+    `RECALL_LIMIT<=0` era clampado para 1 em silêncio."""
+    monkeypatch.setenv(var, value)
+    with pytest.raises(ValidationError):
+        Settings(_env_file=None)
+
+
+@pytest.mark.parametrize("var", ["EMBEDDING_DIM", "RECALL_LIMIT"])
+def test_one_is_the_lowest_accepted_embedding_dim_and_recall_limit(
+    monkeypatch, var: str
+) -> None:
+    monkeypatch.setenv(var, "1")
+    cfg = Settings(_env_file=None)
+    assert getattr(cfg, var.lower()) == 1
