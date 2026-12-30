@@ -160,6 +160,7 @@ async def search_memories(
         default=None, max_length=200, description="Filtra por fonte (source)."
     ),
     memory: MemoryService = Depends(get_memory_service),
+    store: VectorStore = Depends(get_vector_store),
 ) -> list[MemoryResult]:
     """Busca semântica nas memórias — expõe o `recall` (usado pelo agente) via HTTP.
 
@@ -174,10 +175,19 @@ async def search_memories(
     Falha de embedding (OpenAI) vira 502 estruturado, espelhando `/api/chat` e os
     endpoints de memória. Sem isto, o `embed` do recall (que roda FORA do try do
     serviço) subia cru e a rota devolvia 500 — violando o "nunca 500".
+
+    Busca sem resultado com o Qdrant fora → 503, nunca `200 []`: o `recall` do
+    serviço degrada para lista vazia em qualquer falha do armazenamento (é o
+    que o agente precisa, para não derrubar o chat), então uma collection fora
+    do ar era indistinguível de "nenhuma memória parecida com isso" — o mesmo
+    falso negativo que `GET /api/memories` (503, não lista vazia), `GET
+    /api/memories/{id}` (503, não 404) e o export já evitam. Só quando a lista
+    vem vazia vale a pena pagar o `ping` para desambiguar; com resultados, não
+    há dúvida a resolver.
     """
     threshold = settings.recall_score_threshold if min_score is None else min_score
     try:
-        return await memory.recall(
+        results = await memory.recall(
             q, limit, threshold, topic, session_id=session_id, source=source
         )
     except OpenAIError as exc:
@@ -187,6 +197,12 @@ async def search_memories(
     except Exception as exc:
         logger.exception("GET /api/memories/search falhou com erro não-OpenAI")
         raise HTTPException(status_code=502, detail=f"Erro interno: {exc}") from exc
+    if not results and not await store.ping():
+        raise HTTPException(
+            status_code=503,
+            detail="armazenamento de memória indisponível: não é possível buscar as memórias",
+        )
+    return results
 
 
 # Tamanho de página do export. Não é o `limit` da API (que é bounded por
