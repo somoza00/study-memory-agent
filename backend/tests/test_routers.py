@@ -265,7 +265,10 @@ def test_search_memories_forwards_source_filter() -> None:
     """
     memory = _memory_mock()
     memory.recall.return_value = []
+    store = AsyncMock()
+    store.ping.return_value = True
     app.dependency_overrides[get_memory_service] = lambda: memory
+    app.dependency_overrides[get_vector_store] = lambda: store
     try:
         client = TestClient(app)
         resp = client.get("/api/memories/search", params={"q": "di", "source": "livro"})
@@ -284,7 +287,10 @@ def test_search_memories_accepts_documented_limit_ceiling() -> None:
     """
     memory = _memory_mock()
     memory.recall.return_value = []
+    store = AsyncMock()
+    store.ping.return_value = True
     app.dependency_overrides[get_memory_service] = lambda: memory
+    app.dependency_overrides[get_vector_store] = lambda: store
     try:
         client = TestClient(app)
         resp = client.get("/api/memories/search", params={"q": "DI", "limit": 50})
@@ -776,7 +782,10 @@ def test_search_uses_configured_recall_threshold(monkeypatch) -> None:
         "app.api.routers.memories.settings",
         SimpleNamespace(recall_score_threshold=0.42),
     )
+    store = AsyncMock()
+    store.ping.return_value = True
     app.dependency_overrides[get_memory_service] = lambda: memory
+    app.dependency_overrides[get_vector_store] = lambda: store
     try:
         client = TestClient(app)
         resp = client.get("/api/memories/search?q=di")
@@ -809,7 +818,10 @@ def test_rename_topic_returns_new_name_and_count() -> None:
 def test_search_honours_explicit_min_score() -> None:
     memory = _memory_mock()
     memory.recall.return_value = []
+    store = AsyncMock()
+    store.ping.return_value = True
     app.dependency_overrides[get_memory_service] = lambda: memory
+    app.dependency_overrides[get_vector_store] = lambda: store
     try:
         client = TestClient(app)
         resp = client.get("/api/memories/search?q=di&min_score=0.9")
@@ -1012,6 +1024,69 @@ def test_search_memories_returns_502_on_non_openai_failure() -> None:
         client = TestClient(app)
         resp = client.get("/api/memories/search?q=di")
         assert resp.status_code == 502
+    finally:
+        app.dependency_overrides.clear()
+
+
+def test_search_memories_returns_503_when_qdrant_is_down() -> None:
+    """Busca sem resultado com o Qdrant fora ⇒ 503, não `200 []`.
+
+    `recall` degrada para lista vazia em qualquer falha do armazenamento; sem a
+    checagem, "collection fora do ar" era indistinguível de "nada parecido" —
+    o mesmo falso negativo que `GET /api/memories` e `GET /{id}` já evitam.
+    """
+    memory = _memory_mock()
+    memory.recall.return_value = []
+    store = AsyncMock()
+    store.ping.return_value = False
+    app.dependency_overrides[get_memory_service] = lambda: memory
+    app.dependency_overrides[get_vector_store] = lambda: store
+    try:
+        client = TestClient(app)
+        resp = client.get("/api/memories/search?q=di")
+        assert resp.status_code == 503, resp.text
+        assert "indispon" in resp.json()["detail"]
+    finally:
+        app.dependency_overrides.clear()
+
+
+def test_search_memories_empty_result_is_200_when_qdrant_is_up() -> None:
+    """Lista vazia com o armazenamento respondendo é resposta legítima (200 [])."""
+    memory = _memory_mock()
+    memory.recall.return_value = []
+    store = AsyncMock()
+    store.ping.return_value = True
+    app.dependency_overrides[get_memory_service] = lambda: memory
+    app.dependency_overrides[get_vector_store] = lambda: store
+    try:
+        client = TestClient(app)
+        resp = client.get("/api/memories/search?q=di")
+        assert resp.status_code == 200, resp.text
+        assert resp.json() == []
+    finally:
+        app.dependency_overrides.clear()
+
+
+def test_search_memories_with_results_does_not_ping_storage() -> None:
+    """Com resultados não há ambiguidade: o `ping` extra não é pago."""
+    from app.models.memory import MemoryResult
+
+    memory = _memory_mock()
+    metadata = MemoryMetadata(
+        topic="fastapi", source="livro", date=date(2026, 8, 25), session_id="s1"
+    )
+    memory.recall.return_value = [
+        MemoryResult(id="abc", text="sobre DI", score=0.9, metadata=metadata)
+    ]
+    store = AsyncMock()
+    store.ping.return_value = False
+    app.dependency_overrides[get_memory_service] = lambda: memory
+    app.dependency_overrides[get_vector_store] = lambda: store
+    try:
+        client = TestClient(app)
+        resp = client.get("/api/memories/search?q=DI")
+        assert resp.status_code == 200, resp.text
+        store.ping.assert_not_awaited()
     finally:
         app.dependency_overrides.clear()
 
