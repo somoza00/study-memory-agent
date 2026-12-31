@@ -39,6 +39,25 @@ class ChatRequest(BaseModel):
             raise ValueError("message não pode conter apenas espaços")
         return value
 
+    @field_validator("topic")
+    @classmethod
+    def _blank_topic_means_no_filter(cls, value: str | None) -> str | None:
+        """`topic` vazio/só-espaços = sem filtro (recall em todas as memórias).
+
+        Um `topic: ""` (a UI limpando o tópico ativo, por exemplo) passava pela
+        validação — o campo só tem `max_length` — e chegava ao recall como filtro
+        `topic == ""`, que não casa com memória nenhuma (a metadata rejeita
+        tópico em branco). O desfecho era silencioso e ruim: zero memórias
+        injetadas, sem erro, e o agente respondendo sem contexto como se o
+        usuário não tivesse estudado nada. `None` é o contrato que o serviço já
+        usa para "sem filtro"; a grafia é a mesma normalização (`strip`) que o
+        `canonical_topic` aplica ao gravar.
+        """
+        if value is None:
+            return None
+        stripped = value.strip()
+        return stripped or None
+
     @field_validator("model")
     @classmethod
     def _blank_model_means_configured(cls, value: str | None) -> str | None:

@@ -1522,3 +1522,55 @@ def test_list_memories_with_zero_results_stays_200() -> None:
         assert resp.headers["x-total-count"] == "0"
     finally:
         app.dependency_overrides.clear()
+
+
+
+def test_chat_blank_topic_means_no_filter() -> None:
+    """`topic` vazio/só-espaços = sem filtro de tópico.
+
+    Chegava ao recall como filtro `topic == ""`, que não casa com nenhuma
+    memória: o chat ficava sem contexto nenhum, sem erro, como se o histórico
+    do usuário não existisse.
+    """
+    agent = _agent_mock()
+    app.dependency_overrides[get_agent_service] = lambda: agent
+    try:
+        client = TestClient(app)
+        resp = client.post(
+            "/api/chat",
+            json={"message": "oi", "session_id": "s1", "topic": "   "},
+        )
+        assert resp.status_code == 200, resp.text
+        agent.chat.assert_awaited_once_with("oi", "s1", None, model=None)
+    finally:
+        app.dependency_overrides.clear()
+
+
+def test_chat_stream_blank_topic_means_no_filter() -> None:
+    """Mesmo contrato no streaming: `topic` em branco chega ao agente como `None`."""
+    seen: dict[str, object] = {}
+
+    class _Recorder:
+        async def stream_chat(
+            self,
+            message: str,
+            session_id: str,
+            topic: str | None = None,
+            *,
+            model: str | None = None,
+        ):
+            seen["topic"] = topic
+            seen["model"] = model
+            yield StreamEvent(type="done", memories_used=0)
+
+    app.dependency_overrides[get_agent_service] = _Recorder
+    try:
+        client = TestClient(app)
+        resp = client.post(
+            "/api/chat/stream",
+            json={"message": "oi", "session_id": "s1", "topic": ""},
+        )
+        assert resp.status_code == 200, resp.text
+        assert seen["topic"] is None
+    finally:
+        app.dependency_overrides.clear()
