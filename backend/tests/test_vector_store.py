@@ -8,6 +8,7 @@ chamada (chave, limite, exatidão) sem precisar de um Qdrant no ar.
 
 from __future__ import annotations
 
+import asyncio
 from types import SimpleNamespace
 from typing import Any
 
@@ -231,3 +232,106 @@ async def test_search_without_source_leaves_it_out_of_the_filter() -> None:
 
     conditions = client.query_calls[0]["query_filter"].must
     assert [cond.key for cond in conditions] == ["topic"]
+
+
+class _RacyCollectionQdrant(_StubQdrant):
+    """Qdrant que ainda NÃO tem a collection e LEVANTA se ela for criada 2x.
+
+    Reproduz o que o servidor de verdade faz: `create_collection` numa
+    collection existente responde 409 (aqui, erro). Sem serialização, duas
+    operações concorrentes no cold start chamam `create_collection` e a segunda
+    falha mesmo com o Qdrant saudável.
+    """
+
+    def __init__(self) -> None:
+        super().__init__(hits=[])
+        self.exists = False
+        self.create_calls = 0
+
+    async def create_collection(self, **_kwargs: Any) -> None:
+        self.create_calls += 1
+        if self.create_calls > 1:
+            raise RuntimeError("409 Conflict: collection already exists")
+        await asyncio.sleep(0)  # cede o loop: é a janela onde a corrida acontece
+        self.exists = True
+
+    async def collection_exists(self, _collection: str) -> bool:
+        await asyncio.sleep(0)
+        return self.exists
+
+
+class _OtherReplicaQdrant(_RacyCollectionQdrant):
+    """Outra réplica cria a collection entre o `collection_exists` e o `create`."""
+
+    async def create_collection(self, **_kwargs: Any) -> None:
+        self.create_calls += 1
+        # Quem criou foi o outro processo: a collection passa a existir e a
+        # nossa chamada recebe o 409 esperado.
+        self.exists = True
+        raise RuntimeError("409 Conflict: collection already exists")
+
+
+class _BrokenQdrant(_StubQdrant):
+    """Qdrant fora do ar: o primeiro `exists` responde False e o resto falha."""
+
+    def __init__(self) -> None:
+        super().__init__(hits=[])
+        self.exists = False
+        self.create_calls = 0
+        self.exists_calls = 0
+
+    async def create_collection(self, **_kwargs: Any) -> None:
+        self.create_calls += 1
+        raise ConnectionError("qdrant offline")
+
+    async def collection_exists(self, _collection: str) -> bool:
+        self.exists_calls += 1
+        if self.exists_calls > 1:
+            # O re-check depois do create também não responde: o erro original
+            # (o do create) é que precisa propagar.
+            raise ConnectionError("qdrant offline (recheck)")
+        return self.exists
+
+
+async def test_concurrent_first_use_creates_the_collection_once() -> None:
+    """Cold start com requisições concorrentes: `create_collection` roda UMA vez.
+
+    Antes, cada operação concorrente via `_collection_ready == False` e chamava
+    `create_collection`; a segunda levava 409 e devolvia erro ao cliente (502/503)
+    com o Qdrant perfeitamente saudável.
+    """
+    client = _RacyCollectionQdrant()
+    store = make_store(client)
+
+    results = await asyncio.gather(*(store.topic_counts() for _ in range(5)))
+
+    assert results == [[] for _ in range(5)]
+    assert client.create_calls == 1
+    # Os índices de payload seguem sendo criados uma única vez.
+    assert client.indexed_fields == ["topic", "session_id", "source"]
+
+
+async def test_create_collection_lost_to_another_replica_is_tolerated() -> None:
+    """409 porque OUTRA réplica criou a collection não é falha desta operação."""
+    client = _OtherReplicaQdrant()
+    store = make_store(client)
+
+    assert await store.topic_counts() == []
+    assert client.create_calls == 1
+    assert store._collection_ready is True
+
+
+async def test_create_collection_real_failure_still_propagates() -> None:
+    """Falha de verdade (Qdrant fora) continua propagando e deixa o self-heal ligado."""
+    client = _BrokenQdrant()
+    store = make_store(client)
+
+    try:
+        await store.topic_counts()
+    except ConnectionError:
+        pass
+    else:  # pragma: no cover - só falha se o contrato mudar
+        raise AssertionError("a falha real do Qdrant deveria propagar")
+
+    assert client.create_calls == 1
+    assert store._collection_ready is False

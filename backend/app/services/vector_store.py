@@ -78,6 +78,12 @@ class VectorStore:
         # embedding escolhido, que pode ser local (384) ou OpenAI (1536).
         self._vector_size = config.embedding_dim if vector_size is None else vector_size
         self._collection_ready = False
+        # Serializa a primeira preparação da collection. Sem isto, duas
+        # requisições concorrentes no cold start (as duas vendo
+        # `_collection_ready == False`) chamavam `create_collection` para a
+        # MESMA collection: a segunda levava 409 do Qdrant e a operação dela
+        # falhava (502/503 para o cliente) mesmo com o banco vetorial saudável.
+        self._ensure_lock = asyncio.Lock()
 
     async def _ensure_collection(self) -> None:
         """Cria a collection (e os índices de payload) se ainda não existirem.
@@ -86,21 +92,41 @@ class VectorStore:
         Ficam aqui (e não num passo de migração à parte) porque a collection é
         criada sob demanda por este mesmo wrapper — uma collection antiga, sem
         índices, é reparada na primeira operação após o deploy.
+
+        A preparação roda sob `_ensure_lock` e re-checa a flag lá dentro: só uma
+        coroutine executa o `create_collection`/`create_payload_index`, as
+        demais esperam e saem pelo fast path. Se a collection já tiver sido
+        criada por OUTRO processo/réplica entre o `collection_exists` e o
+        `create_collection` (erro esperado, não incidente), o re-check confirma
+        que ela existe e seguimos; qualquer outra falha propaga como antes.
         """
         if self._collection_ready:
             return
-        if not await self._client.collection_exists(self._collection):
-            await self._client.create_collection(
-                collection_name=self._collection,
-                vectors_config=VectorParams(size=self._vector_size, distance=Distance.COSINE),
-            )
-        for field in _PAYLOAD_INDEX_FIELDS:
-            await self._client.create_payload_index(
-                collection_name=self._collection,
-                field_name=field,
-                field_schema=PayloadSchemaType.KEYWORD,
-            )
-        self._collection_ready = True
+        async with self._ensure_lock:
+            if self._collection_ready:
+                return
+            if not await self._client.collection_exists(self._collection):
+                try:
+                    await self._client.create_collection(
+                        collection_name=self._collection,
+                        vectors_config=VectorParams(
+                            size=self._vector_size, distance=Distance.COSINE
+                        ),
+                    )
+                except Exception:
+                    try:
+                        exists_now = await self._client.collection_exists(self._collection)
+                    except Exception:
+                        exists_now = False
+                    if not exists_now:
+                        raise
+            for field in _PAYLOAD_INDEX_FIELDS:
+                await self._client.create_payload_index(
+                    collection_name=self._collection,
+                    field_name=field,
+                    field_schema=PayloadSchemaType.KEYWORD,
+                )
+            self._collection_ready = True
 
     def _invalidate_collection(self) -> None:
         """Zera a flag de collection pronta: a próxima chamada re-verifica e
